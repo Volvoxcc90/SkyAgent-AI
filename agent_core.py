@@ -34,7 +34,8 @@ class LocalAPI:
         headers = {'Content-Type': 'application/json'}
         if self.token:
             headers['Authorization'] = 'Bearer ' + self.token
-        req = urllib.request.Request(self.base + path, data=None if payload is None else json.dumps(payload, ensure_ascii=False).encode('utf-8'), headers=headers)
+        url = self.base[:-3] + path if path == '/api/v1/models' else self.base + path
+        req = urllib.request.Request(url, data=None if payload is None else json.dumps(payload, ensure_ascii=False).encode('utf-8'), headers=headers)
         try:
             with self.opener.open(req, timeout=180 if payload is not None else 8) as response:
                 return json.loads(response.read())
@@ -252,6 +253,61 @@ def loaded_models(): return cli_json('ps','--json')
 
 def model_identifier(m):
     return next((m[k] for k in ('identifier','instanceIdentifier','modelIdentifier','id') if isinstance(m.get(k),str) and m[k]),None)
+
+def native_loaded_models(api):
+    """Read loaded instances from the same local server used for inference."""
+    try:
+        data=api.request('/api/v1/models')
+    except RuntimeError as exc:
+        cause=exc.__cause__
+        if isinstance(cause,urllib.error.HTTPError) and cause.code in (404,405,501):
+            return None
+        raise
+    if not isinstance(data,dict) or not isinstance(data.get('models'),list):
+        raise RuntimeError('LM Studio: неожиданный формат списка моделей.')
+    result=[]
+    for row in data['models']:
+        if not isinstance(row,dict) or not isinstance(row.get('loaded_instances'),list):
+            raise RuntimeError('LM Studio: не удалось проверить загруженные экземпляры.')
+        for instance in row['loaded_instances']:
+            if not isinstance(instance,dict) or not isinstance(instance.get('id'),str) or not instance['id']:
+                raise RuntimeError('LM Studio: неизвестный идентификатор загруженного экземпляра.')
+            result.append({'identifier':instance['id'],'type':row.get('type'),'modelKey':row.get('key')})
+    return result
+
+def connection_state(api):
+    """Only select a confirmed loaded chat model; never trigger JIT by guessing."""
+    ids=api.models()
+    rows=native_loaded_models(api)
+    source='REST'
+    if rows is None:
+        rows=loaded_models()
+        source='CLI'
+    chat=[];unknown=[];other=[]
+    for row in rows:
+        ident=model_identifier(row)
+        kind=str(row.get('type') or '').casefold()
+        if kind in ('embedding','embeddings','decision'):
+            other.append(ident or '(без ID)')
+        elif kind in ('llm','vlm','language','') and ident:
+            chat.append(ident)
+        else:
+            unknown.append(ident or '(без ID)')
+    verified=chat if len(chat)==1 and not unknown and chat[0] in ids else []
+    summary=f'{source}: языковых моделей в памяти: {len(chat)}; прочих: {len(other)}; неопознанных: {len(unknown)}. API: {len(ids)} идентификаторов.'
+    if unknown:
+        reason='Есть неопознанные экземпляры. Проверь LM Studio.'
+    elif len(chat)>1:
+        reason='Загружено несколько языковых моделей. Выгрузи лишние в LM Studio.'
+    elif not chat:
+        reason='Нет загруженной языковой модели. Загрузи одну модель через LM Studio.'
+    elif not verified:
+        reason='ID загруженной модели не совпадает с ID сервера. Проверь порт, перезапусти локальный сервер и подключись заново.'
+    else:
+        reason=''
+    if reason:
+        summary+='\n'+reason+'\nВ памяти: '+(', '.join(chat+other+unknown) or '—')+'\nAPI: '+(', '.join(ids) or '—')
+    return ids,verified,summary
 
 def safe_model_key(key):
     if not isinstance(key,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/@+-]{0,250}',key) or '..' in key.split('/') or key.startswith('-'): raise ValueError('Некорректный идентификатор модели.')
