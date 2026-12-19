@@ -1,4 +1,6 @@
-# SkyAgent AI 5.3 — Windows x64
+# SkyAgent AI 5.3.1 — Windows x64
+
+Исправление TTS: закреплена версия sherpa-onnx 1.12.40 с встроенной фонемизацией eSpeak для Piper. В ветке 2.x встроенная фонемизация удалена. Синтез реального непустого аудио проверяется до и после упаковки EXE. См. https://k2-fsa.github.io/sherpa/onnx/faqs/update-v1.x-to-v2.x-espeak-ng.html .
 
 ## 5.3 — плавающий помощник и безопасные команды
 

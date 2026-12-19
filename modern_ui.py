@@ -54,7 +54,7 @@ class ModernUI:
         brand=ctk.CTkFrame(self.sidebar,fg_color=RAIL,bg_color=RAIL,corner_radius=0)
         brand.grid(row=0,column=0,sticky='ew',padx=16,pady=(22,12))
         self.label(brand,'✦  SkyAgent',23,weight='bold').pack(anchor='w')
-        self.label(brand,'LOCAL AI  /  5.3',11,muted=True,weight='bold').pack(anchor='w',pady=(3,0))
+        self.label(brand,'LOCAL AI  /  5.3.1',11,muted=True,weight='bold').pack(anchor='w',pady=(3,0))
         self.action(self.sidebar,'＋  Новый чат',self.clear,True).grid(row=1,column=0,sticky='ew',padx=16,pady=6)
         self.label(self.sidebar,'ИНСТРУМЕНТЫ',11,muted=True,weight='bold').grid(row=2,column=0,sticky='w',padx=19,pady=(18,4))
         for row,(txt,cmd) in enumerate([

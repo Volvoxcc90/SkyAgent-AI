@@ -16,7 +16,7 @@ import neural_voice
 import modern_ui
 import sys
 
-VERSION='5.3.0'
+VERSION='5.3.1'
 CONFIG=Path(os.getenv('LOCALAPPDATA',str(Path.home()))) / 'SkyAgent' / 'settings.json'
 MAX_STEPS=5
 
@@ -28,7 +28,7 @@ def load_settings():
 
 class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
     def __init__(self, auto_start=True):
-        super().__init__(); self.title('SkyAgent AI · 5.3'); self.geometry('1100x760'); self.minsize(960,620)
+        super().__init__(); self.title('SkyAgent AI · 5.3.1'); self.geometry('1100x760'); self.minsize(960,620)
         self.s=load_settings(); self.dark=bool(self.s.get('dark',True));self.theme_name=modern_ui.valid_theme(self.s.get('theme','Midnight' if self.dark else 'Porcelain'));self.dark=modern_ui.PALETTES[self.theme_name][0]; self.busy=False; self.generation=0; self.events=queue.Queue(); self.history=[]; self.last_reply=''; self.task=None; self.target=None; self.windows={}; self.downloaded=[]; self.verified=[]; self.cancel=threading.Event(); self.preview_open=False; self.voice_finish=threading.Event();self.mic_saved=self.s.get('microphone');self.voice_active=False;self.voice_draft='';self.voice_auto_send=tk.BooleanVar(value=self.s.get('voice_auto_send',True));self.auto_safe=tk.BooleanVar(value=self.s.get('auto_safe',True));self.float_level=0
         self.port=tk.StringVar(value=str(self.s.get('port',1234))); self.token=tk.StringVar(); self.model=tk.StringVar(value=self.s.get('model','')); self.modelkey=tk.StringVar(value=self.s.get('modelkey','')); self.context=tk.StringVar(value=self.s.get('context','8192')); self.gpu=tk.StringVar(value=self.s.get('gpu','auto')); self.auto_speech=tk.BooleanVar(value=False); self.target_var=tk.StringVar(); self.status=tk.StringVar(value='Запуск…'); self.metrics=tk.StringVar(value='RAM —  ·  VRAM —'); self.top=tk.BooleanVar(value=False)
         self.configure(fg_color=modern_ui.PALETTES[self.theme_name][1][0]); self.style=ttk.Style(self); self.style.theme_use('clam'); self.controls=[]; self.combo_controls=[]; self.build(); self.theme(); self.protocol('WM_DELETE_WINDOW',self.close); self.hotkey_stop=threading.Event()

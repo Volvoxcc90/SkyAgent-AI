@@ -28,12 +28,14 @@ jobs:
           $code = $LASTEXITCODE
           if (Test-Path source-ui-check.txt) { Get-Content source-ui-check.txt }
           if ($code -ne 0 -or !(Test-Path source-ui-check.txt)) { throw 'Source UI check failed' }
-      - name: Build executable
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name SkyAgent --collect-all sherpa_onnx --collect-all customtkinter --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all onnxruntime --collect-all tokenizers --collect-all _sounddevice_data --copy-metadata faster-whisper --copy-metadata ctranslate2 main.py
-      - name: Bundle multilingual Whisper model
-        run: python fetch_voice_model.py
       - name: Bundle neural Russian voice
         run: python fetch_tts_model.py
+      - name: Test source neural speech
+        run: python -c "import neural_voice; print(neural_voice.self_test('dist/tts-model/vits-piper-ru_RU-dmitri-medium'))"
+      - name: Build executable
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name SkyAgent --collect-all sherpa_onnx --copy-metadata sherpa-onnx --recursive-copy-metadata sherpa-onnx --collect-all customtkinter --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all onnxruntime --collect-all tokenizers --collect-all _sounddevice_data --copy-metadata faster-whisper --copy-metadata ctranslate2 main.py
+      - name: Bundle multilingual Whisper model
+        run: python fetch_voice_model.py
       - name: Test packaged neural speech
         shell: pwsh
         run: |
