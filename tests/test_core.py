@@ -35,4 +35,59 @@ class CoreTests(unittest.TestCase):
             a.chat('qwen','test',image_url='data:image/jpeg;base64,abc')
             self.assertEqual(call.call_args.args[1]['messages'][-1]['content'][1]['type'],'image_url')
 
-if __name__=='__main__': unittest.main()
+
+class V2Tests(unittest.TestCase):
+    def test_window_requires_snapshot(self):
+        import agent_core as c
+        raw='{"reply":"click","action":{"name":"window_click","args":{"x":500,"y":100}}}'
+        self.assertIsNone(c.parse_v2(raw)[1]); self.assertEqual(c.parse_v2(raw,True)[1]['args']['x'],500)
+    def test_read_only_screen(self):
+        import agent_core as c
+        self.assertIsNone(c.parse_v2('{"reply":"x","action":{"name":"open_desktop","args":{}}}',True,False)[1])
+    def test_invalid_coordinates(self):
+        import agent_core as c
+        for x in (-1,1001,True,1.5,'2'):
+            with self.assertRaises(ValueError):c.validate_v2({'name':'window_click','args':{'x':x,'y':5}})
+    def test_click_position(self):
+        import agent_core as c
+        self.assertEqual(c.click_position((10,20,110,220),1000,1000),(109,219))
+        self.assertEqual(c.click_position((10,20,110,220),0,0),(10,20))
+    def test_key_restrictions(self):
+        import agent_core as c
+        for key in ('win+r','ctrl+v','delete','alt+f4'):
+            with self.assertRaises(ValueError):c.validate_v2({'name':'window_key','args':{'key':key}})
+    def test_text_restrictions(self):
+        import agent_core as c
+        for txt in ('','a\nb','a'*501):
+            with self.assertRaises(ValueError):c.validate_v2({'name':'window_type','args':{'text':txt}})
+        self.assertEqual(c.validate_v2({'name':'window_type','args':{'text':'Привет'}})['args']['text'],'Привет')
+    def test_no_second_model(self):
+        import agent_core as c
+        with patch.object(c,'loaded_models',return_value=[{'identifier':'other'}]),patch.object(c,'cli') as cmd:
+            with self.assertRaises(RuntimeError):c.start_local_model('qwen/test')
+            cmd.assert_not_called()
+    def test_existing_model_reused(self):
+        import agent_core as c
+        with patch.object(c,'loaded_models',return_value=[{'identifier':'live','modelKey':'qwen/test'}]),patch.object(c.LocalAPI,'models',return_value=['live']),patch.object(c,'cli') as cmd:
+            self.assertEqual(c.start_local_model('qwen/test'),'live');cmd.assert_not_called()
+    def test_load_flags(self):
+        import agent_core as c
+        with patch.object(c,'loaded_models',return_value=[]),patch.object(c,'downloaded_models',return_value=[{'modelKey':'qwen/test'}]),patch.object(c.LocalAPI,'models',return_value=[]),patch.object(c,'cli') as cmd:
+            self.assertEqual(c.start_local_model('qwen/test',8192,'0.45'),'skyagent-local');args=cmd.call_args.args;self.assertIn('--parallel',args);self.assertIn('0.45',args)
+    def test_no_unlisted_model(self):
+        import agent_core as c
+        with patch.object(c,'loaded_models',return_value=[]),patch.object(c,'downloaded_models',return_value=[]),patch.object(c,'cli') as cmd:
+            with self.assertRaises(RuntimeError):c.start_local_model('qwen/test')
+            cmd.assert_not_called()
+    def test_model_key(self):
+        import agent_core as c
+        for key in ('--all','x/../y','C:\\bad','x;calc','x y'):
+            with self.assertRaises(ValueError):c.safe_model_key(key)
+    def test_extended_prompt(self):
+        import agent_core as c
+        a=c.LocalAPI()
+        with patch.object(a,'request',return_value={'choices':[{'message':{'content':'ok'}}]}) as call:
+            self.assertEqual(c.chat_v2(a,'live','test',image='data:image/jpeg;base64,abc'),'ok')
+            self.assertEqual(call.call_args.args[1]['messages'][-1]['content'][1]['type'],'image_url')
+
+if __name__=="__main__": unittest.main()
