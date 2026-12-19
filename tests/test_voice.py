@@ -20,4 +20,19 @@ class VoiceTests(unittest.TestCase):
         e=threading.Event();e.set()
         with self.assertRaises(RuntimeError):v.transcribe(b'',16000,e)
 
+    def test_resample_48k(self):
+        import numpy as np
+        result=v.resample_pcm(np.zeros(48000,dtype=np.float32),48000)
+        self.assertEqual(result.shape,(16000,))
+        self.assertEqual(result.dtype,np.float32)
+    def test_direct_pcm_transcription(self):
+        import numpy as np
+        from unittest.mock import patch,Mock
+        model=Mock();model.transcribe.return_value=([Mock(text='Привет')],None)
+        pcm=(np.ones(48000,dtype=np.int16)*1000).tobytes()
+        with patch.object(v,'engine',return_value=model):
+            self.assertEqual(v.transcribe(pcm,48000,threading.Event()),'Привет')
+        arg=model.transcribe.call_args.args[0]
+        self.assertIsInstance(arg,np.ndarray);self.assertEqual(arg.shape,(16000,))
+
 if __name__=='__main__':unittest.main()

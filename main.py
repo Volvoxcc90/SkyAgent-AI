@@ -15,7 +15,7 @@ import local_voice
 import modern_ui
 import sys
 
-VERSION='5.0.0'
+VERSION='5.1.0'
 CONFIG=Path(os.getenv('LOCALAPPDATA',str(Path.home()))) / 'SkyAgent' / 'settings.json'
 MAX_STEPS=5
 
@@ -27,10 +27,10 @@ def load_settings():
 
 class SkyAgent(modern_ui.ModernUI,tk.Tk):
     def __init__(self, auto_start=True):
-        super().__init__(); self.title('SkyAgent AI · 5.0'); self.geometry('1100x760'); self.minsize(960,620)
-        self.s=load_settings(); self.dark=bool(self.s.get('dark',True)); self.busy=False; self.generation=0; self.events=queue.Queue(); self.history=[]; self.last_reply=''; self.task=None; self.target=None; self.windows={}; self.downloaded=[]; self.verified=[]; self.cancel=threading.Event(); self.preview_open=False; self.voice_finish=threading.Event()
+        super().__init__(); self.title('SkyAgent AI · 5.1'); self.geometry('1100x760'); self.minsize(960,620)
+        self.s=load_settings(); self.dark=bool(self.s.get('dark',True));self.theme_name=modern_ui.valid_theme(self.s.get('theme','Midnight' if self.dark else 'Porcelain'));self.dark=modern_ui.PALETTES[self.theme_name][0]; self.busy=False; self.generation=0; self.events=queue.Queue(); self.history=[]; self.last_reply=''; self.task=None; self.target=None; self.windows={}; self.downloaded=[]; self.verified=[]; self.cancel=threading.Event(); self.preview_open=False; self.voice_finish=threading.Event()
         self.port=tk.StringVar(value=str(self.s.get('port',1234))); self.token=tk.StringVar(); self.model=tk.StringVar(value=self.s.get('model','')); self.modelkey=tk.StringVar(value=self.s.get('modelkey','')); self.context=tk.StringVar(value=self.s.get('context','8192')); self.gpu=tk.StringVar(value=self.s.get('gpu','auto')); self.auto_speech=tk.BooleanVar(value=False); self.target_var=tk.StringVar(); self.status=tk.StringVar(value='Запуск…'); self.metrics=tk.StringVar(value='RAM —  ·  VRAM —'); self.top=tk.BooleanVar(value=False)
-        self.style=ttk.Style(self); self.style.theme_use('clam'); self.controls=[]; self.combo_controls=[]; self.build(); self.theme(); self.protocol('WM_DELETE_WINDOW',self.close); self.hotkey_stop=threading.Event()
+        self.configure(bg=modern_ui.PALETTES[self.theme_name][1][0]); self.style=ttk.Style(self); self.style.theme_use('clam'); self.controls=[]; self.combo_controls=[]; self.build(); self.theme(); self.protocol('WM_DELETE_WINDOW',self.close); self.hotkey_stop=threading.Event()
         if auto_start:
             self.after(70,self.poll);self.after(250,self.connect);self.after(500,self.metrics_tick);threading.Thread(target=final.hotkey_thread,args=(self.events,self.hotkey_stop),daemon=True).start()
     def button(self,parent,text,cmd,accent=False,controlled=True):
@@ -39,10 +39,10 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
         return b
     def combo(self,parent,var,values=(),width=20):
         w=ttk.Combobox(parent,textvariable=var,values=values,state='readonly',width=width); self.combo_controls.append(w); return w
-    def toggle_theme(self):self.dark=not self.dark;self.theme();self.save()
+    def toggle_theme(self):self.theme_picker()
     def save(self):
         try:
-            CONFIG.parent.mkdir(parents=True,exist_ok=True); CONFIG.write_text(json.dumps({'dark':self.dark,'port':self.port.get(),'model':self.model.get(),'modelkey':self.modelkey.get(),'context':self.context.get(),'gpu':self.gpu.get()},ensure_ascii=False),encoding='utf-8')
+            CONFIG.parent.mkdir(parents=True,exist_ok=True); CONFIG.write_text(json.dumps({'dark':self.dark,'theme':self.theme_name,'port':self.port.get(),'model':self.model.get(),'modelkey':self.modelkey.get(),'context':self.context.get(),'gpu':self.gpu.get()},ensure_ascii=False),encoding='utf-8')
         except OSError:pass
     def fill(self,text):self.entry.delete('1.0','end');self.entry.insert('1.0',text);self.entry.focus_set()
     def clear(self):
@@ -54,11 +54,12 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
             try:Path(filename).write_text(self.log.get("1.0","end-1c"),encoding="utf-8")
             except OSError as e:messagebox.showerror("Сохранение",str(e))
     def set_busy(self,b,status):
-        self.busy=b;self.status.set(status);self.animate_busy(b)
+        self.busy=b;self.status.set(status);self.animate_busy(b);self.sync_float()
         for w in self.controls:w.config(state='disabled' if b else 'normal')
         for w in self.combo_controls:w.config(state='disabled' if b else 'readonly')
         self.stop_btn.config(state='normal' if b else 'disabled')
         if not b:self.voice_end_btn.config(state='disabled')
+        self.sync_float()
     def worker(self,kind,fn):
         epoch=self.generation
         def run():
@@ -67,7 +68,7 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
         threading.Thread(target=run,daemon=True).start()
     def stop(self):
         if not self.busy:return
-        self.cancel.set();self.voice_finish.set();self.voice_end_btn.config(state='disabled');self.end_preview();self.generation+=1;self.task=None;self.target=None;self.status.set('Остановлено · ожидаем завершения текущего запроса');self.animate_busy(False);self.stop_btn.config(state='disabled');self.append('Система','Дальнейшие действия отменены. Уже начатый API-запрос или операция могут завершиться; новые шаги не выполняются.')
+        self.cancel.set();self.voice_finish.set();self.voice_end_btn.config(state='disabled');self.end_preview();self.generation+=1;self.task=None;self.target=None;self.status.set('Остановлено · ожидаем завершения текущего запроса');self.animate_busy(False);self.stop_btn.config(state='disabled');self.sync_float();self.append('Система','Дальнейшие действия отменены. Уже начатый API-запрос или операция могут завершиться; новые шаги не выполняются.')
     def api(self):return core.LocalAPI(self.port.get(),self.token.get())
     def connect(self):
         if self.busy:return
@@ -181,7 +182,7 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
             if len(current)!=1 or core.model_identifier(current[0])!=task['model']:raise RuntimeError('Загруженная модель изменилась. Подключись заново; JIT должен быть выключен.')
             raw=unified.chat(task['api'],task['model'],task['prompt']+suffix,task['history'],image,task['cancel'],lambda value:self.events.put((epoch,'preview',value)));return raw,target,image
         if task['screen']:
-            self.withdraw();epoch=self.generation
+            self.close_float();self.withdraw();epoch=self.generation
             def capture():
                 if epoch!=self.generation:self.deiconify();self.set_busy(False,'Остановлено');return
                 try:snapshot=core.capture_window(task['selected'])
@@ -208,7 +209,7 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
         task=self.task
         if task['cancel'].is_set():self.finish('Остановлено');return
         if a['name']=='inspect_window':
-            if task['window_requests']>=2:self.append('Система','Лимит выбора окон достигнут.');self.finish();return
+            self.close_float();            if task['window_requests']>=2:self.append('Система','Лимит выбора окон достигнут.');self.finish();return
             chosen=self.choose_window(a['args']['hint'])
             if not chosen or task['cancel'].is_set() or self.task is not task:self.finish('Выбор отменён');return
             task['window_requests']+=1;task['selected']=chosen;task['screen']=True
@@ -216,6 +217,7 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
         if task['steps']>=MAX_STEPS:self.append('Система','Лимит действий достигнут.');self.finish();return
         desc=core.describe_v2(a,target); sig=json.dumps(a,sort_keys=True,ensure_ascii=False)
         if sig in task['seen']:self.append('Система','Повтор того же действия остановлен.');self.finish();return
+        self.close_float()
         if not (self.confirm_window(desc,a,image,task['steps']+1) if a['name'] in core.WINDOW_ACTIONS else messagebox.askyesno('Подтверждение · шаг '+str(task['steps']+1),desc+'\n\nВыполнить один шаг?')):
             self.append('Система','Отменено пользователем.');self.finish();return
         if task['cancel'].is_set() or self.task is not task:self.finish('Остановлено');return
@@ -231,7 +233,7 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
         else:self.worker('action',lambda:(desc,core.execute_v2(a)))
     def finish_recording(self):
         self.voice_finish.set()
-        self.voice_end_btn.config(state='disabled')
+        self.voice_end_btn.config(state='disabled');self.sync_float()
         self.status.set('Завершение записи…')
     def select_microphone(self):
         try:items=local_voice.input_devices()
@@ -259,7 +261,7 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
         self.cancel=threading.Event();self.voice_finish=threading.Event()
         cancel=self.cancel;finish=self.voice_finish;epoch=self.generation
         self.set_busy(True,'Слушаю · нажми «Готово» после фразы')
-        self.voice_end_btn.config(state='normal')
+        self.voice_end_btn.config(state='normal');self.sync_float()
         self.worker('voice',lambda:local_voice.listen(cancel,finish,lambda:self.events.put((epoch,'voice_phase',None)),device=device,on_level=lambda level:self.events.put((epoch,'voice_level',level))))
     def dictate(self):
         self.entry.focus_force()
@@ -291,7 +293,7 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
                 if kind=='metrics':self.metrics.set(value);continue
                 if kind=='notice':self.append('Система',value);continue
                 if kind=='hotkey':
-                    if not self.busy:self.deiconify();self.lift();self.focus_force();self.entry.focus_set()
+                    self.open_float()
                     continue
                 if epoch!=self.generation:
                     if kind not in ('preview','voice_phase','voice_level'):self.set_busy(False,'Остановлено')
@@ -321,9 +323,9 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
                 elif kind=='voice_level':
                     self.status.set('Запись · микрофон '+('▮'*value)+('·'*(10-value)))
                 elif kind=='voice_phase':
-                    self.voice_end_btn.config(state='disabled');self.status.set('Whisper · распознавание на CPU…')
+                    self.voice_end_btn.config(state='disabled');self.status.set('Whisper · распознавание на CPU…');self.sync_float()
                 elif kind=='voice':
-                    self.finish('Голос распознан' if value else 'Речь не распознана'); self.fill(value)
+                    self.finish('Голос распознан' if value else 'Речь не распознана'); self.show_full();self.fill(value)
                     if not value:self.append('Whisper','Речь не распознана. Проверь выбранный микрофон и уровень сигнала, произнеси фразу громче. Можно использовать Win+H.')
                     if value and messagebox.askyesno('Голосовой запрос','Отправить распознанный текст?\n\n'+value):self.send()
                 elif kind=='action_error':
@@ -343,7 +345,7 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
 if __name__=='__main__':
     if len(sys.argv)==3 and sys.argv[1]=='--ui-self-test':
         try:
-            app=SkyAgent(auto_start=False);app.update();app.append('Ты','Тест интерфейса');app.show_preview('Тест потока');app.end_preview();app.toggle_theme();app.set_busy(True,'Тест');app.set_busy(False,'Готово');app.compact();app.update();app.destroy();Path(sys.argv[2]).write_text('UI startup, theme, streaming preview, busy and compact OK',encoding='utf-8')
+            app=SkyAgent(auto_start=False);app.update();app.append('Ты','Тест интерфейса');app.show_preview('Тест потока');app.end_preview();app.apply_palette('Ocean',persist=False);app.apply_palette('Porcelain',persist=False);app.set_busy(True,'Тест');app.set_busy(False,'Готово');app.compact();app.open_float();app.update();app.close_float();app.destroy();Path(sys.argv[2]).write_text('UI startup, theme, streaming preview, busy and compact OK',encoding='utf-8')
         except Exception as e:
             Path(sys.argv[2]).write_text(repr(e),encoding='utf-8');sys.exit(1)
         sys.exit(0)

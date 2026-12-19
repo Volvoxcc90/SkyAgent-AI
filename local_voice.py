@@ -69,6 +69,15 @@ def record(cancel,finish,seconds=MAX_SECONDS,device=None,on_level=None):
     if errors:raise RuntimeError('Ошибка микрофона: '+errors[0])
     return b''.join(chunks),rate
 
+def resample_pcm(pcm,rate):
+    import numpy as np
+    if rate<=0:raise ValueError('Некорректная частота микрофона.')
+    if rate==16000:return np.ascontiguousarray(pcm,dtype=np.float32)
+    from scipy.signal import resample_poly
+    from math import gcd
+    factor=gcd(int(rate),16000)
+    return np.ascontiguousarray(resample_poly(pcm,16000//factor,int(rate)//factor),dtype=np.float32)
+
 def transcribe(data,rate,cancel):
     import numpy as np
     if cancel.is_set():raise RuntimeError('Распознавание отменено.')
@@ -76,7 +85,7 @@ def transcribe(data,rate,cancel):
     if len(pcm)<rate//3 or float(np.sqrt(np.mean(pcm**2)))<.002:return ''
     model=engine()
     if cancel.is_set():raise RuntimeError('Распознавание отменено.')
-    parts,_=model.transcribe(wav_bytes(data,rate),language='ru',task='transcribe',beam_size=1,vad_filter=True,condition_on_previous_text=False)
+    parts,_=model.transcribe(resample_pcm(pcm,rate),language='ru',task='transcribe',beam_size=1,vad_filter=True,condition_on_previous_text=False)
     texts=[]
     for part in parts:
         if cancel.is_set():raise RuntimeError('Распознавание отменено.')
@@ -96,6 +105,8 @@ def self_test():
     import sounddevice
     import numpy as np
     model=engine()
-    parts,_=model.transcribe(np.zeros(16000,dtype=np.float32),language='ru',beam_size=1,vad_filter=True)
+    audio=resample_pcm(np.zeros(48000,dtype=np.float32),48000)
+    if len(audio)!=16000:raise RuntimeError('Ошибка преобразования частоты записи.')
+    parts,_=model.transcribe(audio,language='ru',beam_size=1,vad_filter=True)
     list(parts)
     return 'Whisper CPU, model, VAD and PortAudio import OK'

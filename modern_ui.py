@@ -3,19 +3,23 @@ import tkinter as tk
 from tkinter import ttk
 import customtkinter as ctk
 
-BG=('#F0F3FA','#10131C')
-PANEL=('#FFFFFF','#1B202D')
-RAIL=('#E5EAF5','#151925')
-FIELD=('#F4F6FC','#242A39')
-TEXT=('#192239','#ECF0FA')
-MUTED=('#596780','#A9B5CB')
-BORDER=('#D5DEEF','#353D50')
-PRIMARY=('#4F58C9','#B5B8FF')
-ON_PRIMARY=('#FFFFFF','#20245C')
-HOVER=('#424CB3','#A2A6F1')
-SECOND=('#E3E8FA','#2C3550')
-SECOND_HOVER=('#D5DDF6','#3C4765')
-DANGER=('#AD374A','#FFB5BD')
+# dark flag, background, card, rail, field, text, muted, border,
+# primary, on-primary, hover, secondary, secondary hover, error.
+PALETTES={
+ 'Midnight':(True,('#10131C','#1B202D','#151925','#242A39','#ECF0FA','#A9B5CB','#353D50','#B5B8FF','#20245C','#A2A6F1','#2C3550','#3C4765','#FFB5BD')),
+ 'Ocean':(True,('#081A26','#102B3B','#0D2130','#173647','#E1F7FF','#9EC2D3','#28495C','#70D6F4','#073545','#51C6E7','#1C4054','#2A5268','#FFB4AE')),
+ 'Emerald':(True,('#101C19','#1A3029','#12251F','#233D34','#E7F8ED','#A5C9B5','#36564B','#88E5AC','#123D29','#6ED398','#2D4B3C','#3B6050','#FFB4AE')),
+ 'Amethyst':(True,('#1C1428','#2B203D','#251A34','#36274B','#F5E9FF','#C7B3E0','#4E3B65','#D8B5FF','#392059','#C89EFA','#49325F','#5C4273','#FFB5BD')),
+ 'Graphite':(True,('#111111','#1F1F1F','#181818','#292929','#F2F2F2','#B5B5B5','#454545','#E4E4E4','#202020','#CCCCCC','#333333','#484848','#FFB4AE')),
+ 'Porcelain':(False,('#F0F3FA','#FFFFFF','#E5EAF5','#F4F6FC','#192239','#596780','#D5DEEF','#4F58C9','#FFFFFF','#424CB3','#E3E8FA','#D5DDF6','#AD374A')),
+ 'Sand':(False,('#F5EFE6','#FFFBF4','#EDE3D6','#F7F0E6','#32291E','#766656','#D8C9B8','#92582F','#FFFFFF','#794622','#EBDDCA','#DFCCB5','#A73344')),
+ 'Rose':(False,('#FBEFF3','#FFFAFC','#F4DFE7','#FAEAF0','#422A35','#795564','#E4C7D3','#A54974','#FFFFFF','#8E3860','#F0D5E2','#EAC1D5','#A73344')),
+}
+def valid_theme(name):return name if name in PALETTES else 'Midnight'
+def select_colors(name):
+    global BG,PANEL,RAIL,FIELD,TEXT,MUTED,BORDER,PRIMARY,ON_PRIMARY,HOVER,SECOND,SECOND_HOVER,DANGER
+    BG,PANEL,RAIL,FIELD,TEXT,MUTED,BORDER,PRIMARY,ON_PRIMARY,HOVER,SECOND,SECOND_HOVER,DANGER=[(x,x) for x in PALETTES[valid_theme(name)][1]]
+select_colors('Midnight')
 
 def color(pair,dark):return pair[int(bool(dark))]
 
@@ -35,17 +39,20 @@ class ModernUI:
         if controlled:self.controls.append(b)
         return b
     def card(self,p,**kw):
-        return ctk.CTkFrame(p,fg_color=PANEL,corner_radius=20,border_width=1,border_color=BORDER,**kw)
+        return ctk.CTkFrame(p,fg_color=PANEL,bg_color=BG,corner_radius=20,border_width=1,border_color=BORDER,**kw)
     def build(self):
+        select_colors(self.theme_name)
         ctk.set_appearance_mode('dark' if self.dark else 'light')
+        self.configure(bg=color(BG,self.dark))
+        self.float_window=None
         self.columnconfigure(1,weight=1);self.rowconfigure(0,weight=1)
-        self.sidebar=ctk.CTkFrame(self,fg_color=RAIL,corner_radius=0,width=210)
+        self.sidebar=ctk.CTkFrame(self,fg_color=RAIL,bg_color=BG,corner_radius=0,width=210)
         self.sidebar.grid(row=0,column=0,sticky='nsew');self.sidebar.grid_propagate(False)
         self.sidebar.columnconfigure(0,weight=1);self.sidebar.rowconfigure(9,weight=1)
-        brand=ctk.CTkFrame(self.sidebar,fg_color='transparent')
+        brand=ctk.CTkFrame(self.sidebar,fg_color=RAIL,bg_color=RAIL,corner_radius=0)
         brand.grid(row=0,column=0,sticky='ew',padx=16,pady=(22,12))
         self.label(brand,'✦  SkyAgent',23,weight='bold').pack(anchor='w')
-        self.label(brand,'LOCAL AI  /  5.0',11,muted=True,weight='bold').pack(anchor='w',pady=(3,0))
+        self.label(brand,'LOCAL AI  /  5.1',11,muted=True,weight='bold').pack(anchor='w',pady=(3,0))
         self.action(self.sidebar,'＋  Новый чат',self.clear,True).grid(row=1,column=0,sticky='ew',padx=16,pady=6)
         self.label(self.sidebar,'ИНСТРУМЕНТЫ',11,muted=True,weight='bold').grid(row=2,column=0,sticky='w',padx=19,pady=(18,4))
         for row,(txt,cmd) in enumerate([
@@ -58,17 +65,18 @@ class ModernUI:
         self.action(self.sidebar,'Мини-окно',self.compact,controlled=False).grid(row=8,column=0,sticky='ew',padx=16,pady=4)
         self.label(self.sidebar,'ПРИВАТНОСТЬ',11,muted=True,weight='bold').grid(row=10,column=0,sticky='w',padx=19,pady=(8,2))
         self.label(self.sidebar,'Локальный API\nДействия с подтверждением',11,muted=True,justify='left',wraplength=174).grid(row=11,column=0,sticky='w',padx=19,pady=(0,12))
-        main=ctk.CTkFrame(self,fg_color='transparent',corner_radius=0)
+        main=ctk.CTkFrame(self,fg_color=BG,bg_color=BG,corner_radius=0)
         main.grid(row=0,column=1,sticky='nsew',padx=18,pady=14)
         main.columnconfigure(0,weight=1);main.rowconfigure(3,weight=1)
-        header=ctk.CTkFrame(main,fg_color='transparent')
+        header=ctk.CTkFrame(main,fg_color=BG,bg_color=BG,corner_radius=0)
         header.grid(row=0,column=0,sticky='ew',pady=(0,10));header.columnconfigure(0,weight=1)
-        brand2=ctk.CTkFrame(header,fg_color='transparent')
+        brand2=ctk.CTkFrame(header,fg_color=BG,bg_color=BG,corner_radius=0)
         brand2.grid(row=0,column=0,sticky='ew')
         self.label(brand2,'Твой AI-помощник',24,weight='bold').pack(anchor='w')
         self.label(brand2,'Один чат · голос · управление Windows',12,muted=True).pack(anchor='w')
-        self.action(header,'Тема',self.toggle_theme,controlled=False,width=70).grid(row=0,column=1,padx=(4,4))
+        self.action(header,'Темы',self.toggle_theme,controlled=False,width=76).grid(row=0,column=1,padx=(4,4))
         self.action(header,'Вид',self.compact,controlled=False,width=65).grid(row=0,column=2)
+        self.action(header,'✦',self.open_float,controlled=False,width=38).grid(row=0,column=3,padx=(5,0))
         info=self.card(main)
         info.grid(row=1,column=0,sticky='ew',pady=(0,10));info.columnconfigure(0,weight=1)
         self.label(info,'АКТИВНАЯ МОДЕЛЬ',10,muted=True,weight='bold').grid(row=0,column=0,sticky='w',padx=14,pady=(9,2))
@@ -77,7 +85,7 @@ class ModernUI:
         self.action(info,'Подключить',self.connect,True,width=100).grid(row=1,column=1,padx=(0,8),pady=(0,9))
         self.action(info,'LM Studio',self.setup_dialog,width=92).grid(row=1,column=2,padx=(0,12),pady=(0,9))
         self.label(info,textvariable=self.metrics,size=11,muted=True).grid(row=2,column=0,columnspan=3,sticky='w',padx=14,pady=(0,8))
-        tools=ctk.CTkFrame(main,fg_color='transparent')
+        tools=ctk.CTkFrame(main,fg_color=BG,bg_color=BG,corner_radius=0)
         tools.grid(row=2,column=0,sticky='ew',pady=(0,9));tools.columnconfigure(1,weight=1)
         self.label(tools,'Окно',12,muted=True).grid(row=0,column=0,padx=(2,8))
         self.target_combo=self.combo(tools,self.target_var,width=20);self.target_combo.grid(row=0,column=1,sticky='ew',ipady=3,padx=(0,7))
@@ -89,24 +97,24 @@ class ModernUI:
         self.log=tk.Text(chat,wrap='word',state='disabled',height=4,font=('Segoe UI',11),padx=18,pady=10,relief='flat',borderwidth=0,highlightthickness=0)
         self.log.grid(row=1,column=0,sticky='nsew',padx=(10,5),pady=(0,12))
         scroll=ctk.CTkScrollbar(chat,command=self.log.yview);scroll.grid(row=1,column=1,sticky='ns',padx=(0,8),pady=(0,12));self.log.config(yscrollcommand=scroll.set)
-        status=ctk.CTkFrame(main,fg_color='transparent')
+        status=ctk.CTkFrame(main,fg_color=BG,bg_color=BG,corner_radius=0)
         status.grid(row=4,column=0,sticky='ew',pady=(0,5));status.columnconfigure(0,weight=1)
         self.label(status,textvariable=self.status,size=12,muted=True).grid(row=0,column=0,sticky='w')
         self.progress=ctk.CTkProgressBar(status,width=110,height=5,mode='indeterminate',progress_color=PRIMARY,fg_color=SECOND)
-        self.progress.grid(row=0,column=1,padx=5);self.progress.set(0)
+        self.progress.grid(row=0,column=1,padx=5);self.progress.configure(mode='determinate');self.progress.set(0)
         compose=self.card(main)
         compose.grid(row=5,column=0,sticky='ew');compose.columnconfigure(0,weight=1)
         self.label(compose,'Что нужно сделать?',12,muted=True).grid(row=0,column=0,sticky='w',padx=15,pady=(10,2))
         self.entry=tk.Text(compose,height=3,wrap='word',font=('Segoe UI',12),relief='flat',borderwidth=0,highlightthickness=0,padx=10,pady=8)
         self.entry.grid(row=1,column=0,sticky='ew',padx=12,pady=(2,6));self.entry.bind('<Control-Return>',lambda e:(self.send(),'break')[1])
-        bar=ctk.CTkFrame(compose,fg_color='transparent');bar.grid(row=2,column=0,sticky='ew',padx=12,pady=(2,8))
+        bar=ctk.CTkFrame(compose,fg_color=PANEL,bg_color=PANEL,corner_radius=0);bar.grid(row=2,column=0,sticky='ew',padx=12,pady=(2,8))
         bar.columnconfigure(3,weight=1)
         self.voice_btn=self.action(bar,'●  Голос',self.offline_voice,width=92);self.voice_btn.grid(row=0,column=0,padx=(0,5))
         self.voice_end_btn=self.action(bar,'Готово',self.finish_recording,controlled=False,width=68);self.voice_end_btn.grid(row=0,column=1,padx=(0,5));self.voice_end_btn.config(state='disabled')
         self.action(bar,'Win+H',self.dictate,width=66).grid(row=0,column=2)
         self.stop_btn=self.action(bar,'Стоп',self.stop,controlled=False,width=64);self.stop_btn.grid(row=0,column=4,padx=5);self.stop_btn.config(state='disabled')
         self.send_btn=self.action(bar,'Отправить  →',self.send,True,width=116);self.send_btn.grid(row=0,column=5)
-        opts=ctk.CTkFrame(compose,fg_color='transparent');opts.grid(row=3,column=0,sticky='ew',padx=14,pady=(0,9))
+        opts=ctk.CTkFrame(compose,fg_color=PANEL,bg_color=PANEL,corner_radius=0);opts.grid(row=3,column=0,sticky='ew',padx=14,pady=(0,9))
         ctk.CTkCheckBox(opts,text='Озвучивать',variable=self.auto_speech,checkbox_width=18,checkbox_height=18,text_color=TEXT).pack(side='left',padx=(0,10))
         ctk.CTkCheckBox(opts,text='Поверх окон',variable=self.top,command=lambda:self.attributes('-topmost',self.top.get()),checkbox_width=18,checkbox_height=18,text_color=TEXT).pack(side='left')
         self.label(opts,'Ctrl+Enter  ·  Ctrl+Alt+Space',10,muted=True).pack(side='right')
@@ -150,5 +158,88 @@ class ModernUI:
             self.sidebar.grid();self.minsize(960,620);self.geometry('1100x760')
             self.top.set(False);self.attributes('-topmost',False)
     def animate_busy(self,b):
-        if b:self.progress.start()
-        else:self.progress.stop();self.progress.set(0)
+        if b:self.progress.configure(mode='indeterminate');self.progress.start()
+        else:self.progress.stop();self.progress.configure(mode='determinate');self.progress.set(0)
+
+    def theme_picker(self):
+        if self.busy:return
+        win=ctk.CTkToplevel(self);win.title('Цветовые темы');win.geometry('570x420');win.configure(fg_color=BG);win.transient(self);win.grab_set()
+        self.label(win,'Выбери свой стиль',22,weight='bold').pack(anchor='w',padx=20,pady=(18,5))
+        self.label(win,'8 палитр · настройки сохраняются',12,muted=True).pack(anchor='w',padx=20,pady=(0,12))
+        grid=ctk.CTkFrame(win,fg_color=BG,corner_radius=0);grid.pack(fill='both',expand=True,padx=15,pady=8)
+        grid.columnconfigure(0,weight=1);grid.columnconfigure(1,weight=1)
+        def choose(name):
+            win.destroy();self.apply_palette(name)
+        for i,(name,(_,p)) in enumerate(PALETTES.items()):
+            Button(grid,text=('✓  ' if self.theme_name==name else '')+name,fg_color=p[1],bg_color=BG,text_color=p[4],hover_color=p[10],border_width=2,border_color=p[7],height=52,corner_radius=14,command=lambda n=name:choose(n)).grid(row=i//2,column=i%2,sticky='ew',padx=5,pady=5)
+    def apply_palette(self,name,persist=True):
+        if self.busy:return
+        name=valid_theme(name)
+        text=self.log.get('1.0','end-1c')
+        tags={tag:[str(x) for x in self.log.tag_ranges(tag)] for tag in ('speaker','user_label','user_body','assistant_body','error')}
+        draft=self.entry.get('1.0','end-1c')
+        model=self.model.get();target=self.target_var.get();compact=self.compact_mode
+        self.close_float()
+        for child in self.winfo_children():child.destroy()
+        self.controls=[];self.combo_controls=[];self.theme_name=name;self.dark=PALETTES[name][0]
+        self.build();self.theme()
+        self.log.configure(state='normal');self.log.delete('1.0','end');self.log.insert('1.0',text)
+        for tag,ranges in tags.items():
+            for i in range(0,len(ranges),2):self.log.tag_add(tag,ranges[i],ranges[i+1])
+        self.log.configure(state='disabled');self.log.see('end')
+        self.entry.delete('1.0','end');self.entry.insert('1.0',draft)
+        self.models.config(values=self.verified);self.model.set(model)
+        self.target_combo.config(values=list(self.windows));self.target_var.set(target)
+        if compact:self.sidebar.grid_remove();self.compact_mode=True
+        if persist:self.save()
+    def open_float(self):
+        # A separate, user-invoked control panel; no automatic listening.
+        if self.float_window is not None and self.float_window.winfo_exists():
+            self.float_window.lift();self.float_window.focus_force();return
+        w=ctk.CTkToplevel(self);self.float_window=w
+        w.title('SkyAgent · быстрый помощник');w.geometry('460x250');w.minsize(420,250)
+        w.configure(fg_color=BG);w.attributes('-topmost',True)
+        x=max(0,w.winfo_screenwidth()-490);y=max(0,w.winfo_screenheight()-325)
+        w.geometry(f'460x250+{x}+{y}')
+        w.protocol('WM_DELETE_WINDOW',self.close_float)
+        shell=ctk.CTkFrame(w,fg_color=PANEL,bg_color=BG,corner_radius=20,border_width=1,border_color=BORDER)
+        shell.pack(fill='both',expand=True,padx=10,pady=10)
+        top=ctk.CTkFrame(shell,fg_color=PANEL,corner_radius=0);top.pack(fill='x',padx=13,pady=(12,4))
+        self.label(top,'✦  SkyAgent',18,weight='bold').pack(side='left')
+        self.action(top,'Развернуть',self.show_full,controlled=False,width=100).pack(side='right')
+        self.label(shell,textvariable=self.status,size=11,muted=True,wraplength=410).pack(anchor='w',padx=14,pady=(3,5))
+        self.float_entry=ctk.CTkEntry(shell,placeholder_text='Спроси или дай команду…',fg_color=FIELD,border_color=BORDER,text_color=TEXT,height=42,corner_radius=14)
+        self.float_entry.pack(fill='x',padx=13,pady=5);self.float_entry.bind('<Return>',lambda e:(self.float_send(),'break')[1])
+        row=ctk.CTkFrame(shell,fg_color=PANEL,corner_radius=0);row.pack(fill='x',padx=13,pady=7)
+        self.float_mic=self.action(row,'● Голос',self.float_voice,True,False,86);self.float_mic.pack(side='left',padx=(0,5))
+        self.float_done=self.action(row,'Готово',self.finish_recording,False,False,72);self.float_done.pack(side='left',padx=(0,5))
+        self.float_stop=self.action(row,'Стоп',self.stop,False,False,64);self.float_stop.pack(side='left')
+        self.float_submit=self.action(row,'Отправить →',self.float_send,True,False,110);self.float_submit.pack(side='right')
+        self.sync_float();w.lift();self.float_entry.focus_set()
+    def close_float(self):
+        w=getattr(self,'float_window',None)
+        if w is not None and w.winfo_exists():w.destroy()
+        self.float_window=None
+    def show_full(self):
+        self.close_float();self.deiconify();self.lift();self.focus_force();self.entry.focus_set()
+    def float_send(self):
+        if self.busy:return
+        text=self.float_entry.get().strip()
+        if not text:return
+        self.show_full();self.fill(text);self.send()
+    def float_voice(self):
+        if self.busy:return
+        # Keep existing consent/device chooser; bring parent forward.
+        self.deiconify();self.lift()
+        w=self.float_window
+        if w is not None and w.winfo_exists():w.attributes('-topmost',False)
+        try:self.offline_voice()
+        finally:
+            if w is not None and w.winfo_exists():w.attributes('-topmost',True);w.lift()
+    def sync_float(self):
+        w=getattr(self,'float_window',None)
+        if w is None or not w.winfo_exists():return
+        self.float_mic.configure(state='disabled' if self.busy else 'normal')
+        self.float_submit.configure(state='disabled' if self.busy else 'normal')
+        self.float_done.configure(state=self.voice_end_btn.cget('state'))
+        self.float_stop.configure(state=self.stop_btn.cget('state'))
