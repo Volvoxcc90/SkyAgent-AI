@@ -209,7 +209,8 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
         task=self.task
         if task['cancel'].is_set():self.finish('Остановлено');return
         if a['name']=='inspect_window':
-            self.close_float();            if task['window_requests']>=2:self.append('Система','Лимит выбора окон достигнут.');self.finish();return
+            self.close_float()
+            if task['window_requests']>=2:self.append('Система','Лимит выбора окон достигнут.');self.finish();return
             chosen=self.choose_window(a['args']['hint'])
             if not chosen or task['cancel'].is_set() or self.task is not task:self.finish('Выбор отменён');return
             task['window_requests']+=1;task['selected']=chosen;task['screen']=True
