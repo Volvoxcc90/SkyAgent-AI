@@ -21,6 +21,13 @@ jobs:
         run: python -m compileall -q main.py modern_ui.py agent_core.py agent_final.py unified_agent.py local_voice.py fetch_voice_model.py tests
       - name: Test
         run: python -m unittest discover -s tests -v
+      - name: Test source UI before packaging
+        shell: pwsh
+        run: |
+          python main.py --ui-self-test source-ui-check.txt
+          $code = $LASTEXITCODE
+          if (Test-Path source-ui-check.txt) { Get-Content source-ui-check.txt }
+          if ($code -ne 0 -or !(Test-Path source-ui-check.txt)) { throw 'Source UI check failed' }
       - name: Build executable
         run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name SkyAgent --collect-all customtkinter --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all onnxruntime --collect-all tokenizers --collect-all _sounddevice_data --copy-metadata faster-whisper --copy-metadata ctranslate2 main.py
       - name: Bundle multilingual Whisper model

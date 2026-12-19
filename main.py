@@ -15,7 +15,7 @@ import local_voice
 import modern_ui
 import sys
 
-VERSION='5.1.0'
+VERSION='5.1.1'
 CONFIG=Path(os.getenv('LOCALAPPDATA',str(Path.home()))) / 'SkyAgent' / 'settings.json'
 MAX_STEPS=5
 
@@ -25,12 +25,12 @@ def load_settings():
         return s if isinstance(s,dict) else {}
     except (OSError,ValueError): return {}
 
-class SkyAgent(modern_ui.ModernUI,tk.Tk):
+class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
     def __init__(self, auto_start=True):
-        super().__init__(); self.title('SkyAgent AI · 5.1'); self.geometry('1100x760'); self.minsize(960,620)
+        super().__init__(); self.title('SkyAgent AI · 5.1.1'); self.geometry('1100x760'); self.minsize(960,620)
         self.s=load_settings(); self.dark=bool(self.s.get('dark',True));self.theme_name=modern_ui.valid_theme(self.s.get('theme','Midnight' if self.dark else 'Porcelain'));self.dark=modern_ui.PALETTES[self.theme_name][0]; self.busy=False; self.generation=0; self.events=queue.Queue(); self.history=[]; self.last_reply=''; self.task=None; self.target=None; self.windows={}; self.downloaded=[]; self.verified=[]; self.cancel=threading.Event(); self.preview_open=False; self.voice_finish=threading.Event()
         self.port=tk.StringVar(value=str(self.s.get('port',1234))); self.token=tk.StringVar(); self.model=tk.StringVar(value=self.s.get('model','')); self.modelkey=tk.StringVar(value=self.s.get('modelkey','')); self.context=tk.StringVar(value=self.s.get('context','8192')); self.gpu=tk.StringVar(value=self.s.get('gpu','auto')); self.auto_speech=tk.BooleanVar(value=False); self.target_var=tk.StringVar(); self.status=tk.StringVar(value='Запуск…'); self.metrics=tk.StringVar(value='RAM —  ·  VRAM —'); self.top=tk.BooleanVar(value=False)
-        self.configure(bg=modern_ui.PALETTES[self.theme_name][1][0]); self.style=ttk.Style(self); self.style.theme_use('clam'); self.controls=[]; self.combo_controls=[]; self.build(); self.theme(); self.protocol('WM_DELETE_WINDOW',self.close); self.hotkey_stop=threading.Event()
+        self.configure(fg_color=modern_ui.PALETTES[self.theme_name][1][0]); self.style=ttk.Style(self); self.style.theme_use('clam'); self.controls=[]; self.combo_controls=[]; self.build(); self.theme(); self.protocol('WM_DELETE_WINDOW',self.close); self.hotkey_stop=threading.Event()
         if auto_start:
             self.after(70,self.poll);self.after(250,self.connect);self.after(500,self.metrics_tick);threading.Thread(target=final.hotkey_thread,args=(self.events,self.hotkey_stop),daemon=True).start()
     def button(self,parent,text,cmd,accent=False,controlled=True):
@@ -346,9 +346,27 @@ class SkyAgent(modern_ui.ModernUI,tk.Tk):
 if __name__=='__main__':
     if len(sys.argv)==3 and sys.argv[1]=='--ui-self-test':
         try:
-            app=SkyAgent(auto_start=False);app.update();app.append('Ты','Тест интерфейса');app.show_preview('Тест потока');app.end_preview();app.apply_palette('Ocean',persist=False);app.apply_palette('Porcelain',persist=False);app.set_busy(True,'Тест');app.set_busy(False,'Готово');app.compact();app.open_float();app.update();app.close_float();app.destroy();Path(sys.argv[2]).write_text('UI startup, theme, streaming preview, busy and compact OK',encoding='utf-8')
+            app=SkyAgent(auto_start=False)
+            app.update()
+            app.append('Ты','Тест интерфейса')
+            app.show_preview('Тест потока');app.end_preview()
+            app.fill('Черновик')
+            original_log=app.log;original_entry=app.entry
+            original_text=app.log.get('1.0','end-1c')
+            for name in list(modern_ui.PALETTES)+['Midnight','Porcelain','Ocean']:
+                app.apply_palette(name,persist=False);app.update()
+                assert app.log is original_log and app.entry is original_entry
+                assert app.log.get('1.0','end-1c')==original_text
+                assert app.entry.get('1.0','end-1c')=='Черновик'
+            app.set_busy(True,'Тест');app.update();app.set_busy(False,'Готово')
+            app.compact();app.update()
+            app.open_float();app.update();app.close_float();app.update()
+            app.open_float();app.update();app.close_float();app.update()
+            app.compact();app.update();app.destroy()
+            Path(sys.argv[2]).write_text('UI startup, eight palettes, retained chat/draft, preview, busy, compact and floating panel OK',encoding='utf-8')
         except Exception as e:
-            Path(sys.argv[2]).write_text(repr(e),encoding='utf-8');sys.exit(1)
+            import traceback
+            Path(sys.argv[2]).write_text(traceback.format_exc(),encoding='utf-8');sys.exit(1)
         sys.exit(0)
     if len(sys.argv)==3 and sys.argv[1]=='--voice-self-test':
         try:

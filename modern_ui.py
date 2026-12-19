@@ -43,7 +43,7 @@ class ModernUI:
     def build(self):
         select_colors(self.theme_name)
         ctk.set_appearance_mode('dark' if self.dark else 'light')
-        self.configure(bg=color(BG,self.dark))
+        self.configure(fg_color=BG)
         self.float_window=None
         self.columnconfigure(1,weight=1);self.rowconfigure(0,weight=1)
         self.sidebar=ctk.CTkFrame(self,fg_color=RAIL,bg_color=BG,corner_radius=0,width=210)
@@ -52,7 +52,7 @@ class ModernUI:
         brand=ctk.CTkFrame(self.sidebar,fg_color=RAIL,bg_color=RAIL,corner_radius=0)
         brand.grid(row=0,column=0,sticky='ew',padx=16,pady=(22,12))
         self.label(brand,'✦  SkyAgent',23,weight='bold').pack(anchor='w')
-        self.label(brand,'LOCAL AI  /  5.1',11,muted=True,weight='bold').pack(anchor='w',pady=(3,0))
+        self.label(brand,'LOCAL AI  /  5.1.1',11,muted=True,weight='bold').pack(anchor='w',pady=(3,0))
         self.action(self.sidebar,'＋  Новый чат',self.clear,True).grid(row=1,column=0,sticky='ew',padx=16,pady=6)
         self.label(self.sidebar,'ИНСТРУМЕНТЫ',11,muted=True,weight='bold').grid(row=2,column=0,sticky='w',padx=19,pady=(18,4))
         for row,(txt,cmd) in enumerate([
@@ -123,7 +123,7 @@ class ModernUI:
     def theme(self):
         ctk.set_appearance_mode('dark' if self.dark else 'light')
         bg,panel,fg,muted,accent=[color(x,self.dark) for x in (BG,PANEL,TEXT,MUTED,PRIMARY)]
-        self.configure(bg=bg)
+        self.configure(fg_color=BG)
         self.style.configure('.',background=bg,foreground=fg,font=('Segoe UI',10))
         self.style.configure('TFrame',background=bg)
         self.style.configure('TLabel',background=bg,foreground=fg)
@@ -169,28 +169,40 @@ class ModernUI:
         grid=ctk.CTkFrame(win,fg_color=BG,corner_radius=0);grid.pack(fill='both',expand=True,padx=15,pady=8)
         grid.columnconfigure(0,weight=1);grid.columnconfigure(1,weight=1)
         def choose(name):
-            win.destroy();self.apply_palette(name)
+            win.destroy();self.after_idle(lambda:self.apply_palette(name))
         for i,(name,(_,p)) in enumerate(PALETTES.items()):
             Button(grid,text=('✓  ' if self.theme_name==name else '')+name,fg_color=p[1],bg_color=BG,text_color=p[4],hover_color=p[10],border_width=2,border_color=p[7],height=52,corner_radius=14,command=lambda n=name:choose(n)).grid(row=i//2,column=i%2,sticky='ew',padx=5,pady=5)
     def apply_palette(self,name,persist=True):
+        """Recolor live widgets; never destroy/recreate the main UI."""
         if self.busy:return
         name=valid_theme(name)
-        text=self.log.get('1.0','end-1c')
-        tags={tag:[str(x) for x in self.log.tag_ranges(tag)] for tag in ('speaker','user_label','user_body','assistant_body','error')}
-        draft=self.entry.get('1.0','end-1c')
-        model=self.model.get();target=self.target_var.get();compact=self.compact_mode
+        previous=PALETTES[self.theme_name][1]
+        updated=PALETTES[name][1]
         self.close_float()
-        for child in self.winfo_children():child.destroy()
-        self.controls=[];self.combo_controls=[];self.theme_name=name;self.dark=PALETTES[name][0]
-        self.build();self.theme()
-        self.log.configure(state='normal');self.log.delete('1.0','end');self.log.insert('1.0',text)
-        for tag,ranges in tags.items():
-            for i in range(0,len(ranges),2):self.log.tag_add(tag,ranges[i],ranges[i+1])
-        self.log.configure(state='disabled');self.log.see('end')
-        self.entry.delete('1.0','end');self.entry.insert('1.0',draft)
-        self.models.config(values=self.verified);self.model.set(model)
-        self.target_combo.config(values=list(self.windows));self.target_var.set(target)
-        if compact:self.sidebar.grid_remove();self.compact_mode=True
+        self.theme_name=name;self.dark=PALETTES[name][0]
+        select_colors(name)
+        ctk.set_appearance_mode('dark' if self.dark else 'light')
+        self.configure(fg_color=BG)
+        def walk(parent):
+            for widget in parent.winfo_children():
+                if isinstance(widget,(ctk.CTkFrame,ctk.CTkButton,ctk.CTkLabel,ctk.CTkProgressBar,ctk.CTkCheckBox,ctk.CTkScrollbar,ctk.CTkEntry)):
+                    options={}
+                    for key in ('fg_color','bg_color','border_color','text_color','hover_color','progress_color','button_color','button_hover_color','checkmark_color'):
+                        try:old=widget.cget(key)
+                        except (ValueError,AttributeError,KeyError,TypeError):continue
+                        if isinstance(old,(list,tuple)) and len(old)==2 and old[0]==old[1]:old=old[0]
+                        if not isinstance(old,str):continue
+                        matches=[n for n,c in enumerate(previous) if c.casefold()==old.casefold()]
+                        if not matches:continue
+                        # Porcelain uses white for panel and primary-button text.
+                        if len(matches)>1:
+                            role=8 if key=='text_color' and 8 in matches else matches[0]
+                        else:role=matches[0]
+                        options[key]=(updated[role],updated[role])
+                    if options:widget.configure(**options)
+                walk(widget)
+        walk(self)
+        self.theme()
         if persist:self.save()
     def open_float(self):
         # A separate, user-invoked control panel; no automatic listening.
