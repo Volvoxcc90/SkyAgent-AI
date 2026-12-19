@@ -16,7 +16,7 @@ import neural_voice
 import modern_ui
 import sys
 
-VERSION='5.3.1'
+VERSION='5.3.2'
 CONFIG=Path(os.getenv('LOCALAPPDATA',str(Path.home()))) / 'SkyAgent' / 'settings.json'
 MAX_STEPS=5
 
@@ -28,7 +28,7 @@ def load_settings():
 
 class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
     def __init__(self, auto_start=True):
-        super().__init__(); self.title('SkyAgent AI · 5.3.1'); self.geometry('1100x760'); self.minsize(960,620)
+        super().__init__(); self.title('SkyAgent AI · 5.3.2'); self.geometry('1100x760'); self.minsize(960,620)
         self.s=load_settings(); self.dark=bool(self.s.get('dark',True));self.theme_name=modern_ui.valid_theme(self.s.get('theme','Midnight' if self.dark else 'Porcelain'));self.dark=modern_ui.PALETTES[self.theme_name][0]; self.busy=False; self.generation=0; self.events=queue.Queue(); self.history=[]; self.last_reply=''; self.task=None; self.target=None; self.windows={}; self.downloaded=[]; self.verified=[]; self.cancel=threading.Event(); self.preview_open=False; self.voice_finish=threading.Event();self.mic_saved=self.s.get('microphone');self.voice_active=False;self.voice_draft='';self.voice_auto_send=tk.BooleanVar(value=self.s.get('voice_auto_send',True));self.auto_safe=tk.BooleanVar(value=self.s.get('auto_safe',True));self.float_level=0
         self.port=tk.StringVar(value=str(self.s.get('port',1234))); self.token=tk.StringVar(); self.model=tk.StringVar(value=self.s.get('model','')); self.modelkey=tk.StringVar(value=self.s.get('modelkey','')); self.context=tk.StringVar(value=self.s.get('context','8192')); self.gpu=tk.StringVar(value=self.s.get('gpu','auto')); self.auto_speech=tk.BooleanVar(value=False); self.target_var=tk.StringVar(); self.status=tk.StringVar(value='Запуск…'); self.metrics=tk.StringVar(value='RAM —  ·  VRAM —'); self.top=tk.BooleanVar(value=False)
         self.configure(fg_color=modern_ui.PALETTES[self.theme_name][1][0]); self.style=ttk.Style(self); self.style.theme_use('clam'); self.controls=[]; self.combo_controls=[]; self.build(); self.theme(); self.protocol('WM_DELETE_WINDOW',self.close); self.hotkey_stop=threading.Event()
@@ -159,6 +159,18 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
         if screen_only and not prompt:prompt='Опиши содержимое окна. Только анализ, без действий.'
         if not prompt:return
         if len(prompt)>6000:self.append('Система','До 6000 символов.',True);return
+        direct=core.explicit_local_command(prompt) if self.auto_safe.get() and not screen_only else None
+        if direct is not None:
+            self.cancel=threading.Event();cancel=self.cancel
+            self.fill('',focus=not self.has_float())
+            if self.has_float():self.float_clear_entry()
+            self.append('Ты',prompt);self.append('Действие',core.describe(direct))
+            self.set_busy(True,'Выполняю запрошенную команду…')
+            def execute_direct():
+                if cancel.is_set():raise RuntimeError('Команда отменена.')
+                return prompt,core.execute(direct)
+            self.worker('direct_action',execute_direct)
+            return
         model=self.model.get()
         if len(self.verified)!=1 or model not in self.verified:self.append('Система','Подключи одну загруженную модель в LM Studio.',True);return
         if screen and self.has_float():self.show_full()
@@ -215,6 +227,8 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
         if not self.task:return
         task=self.task
         if task['cancel'].is_set():self.finish('Остановлено');return
+        if not core.action_request(task['prompt']):
+            self.append('Система','Незапрошенное действие отклонено.');self.finish();return
         if a['name']=='inspect_window':
             if self.has_float():self.show_full()
             if task['window_requests']>=2:self.append('Система','Лимит выбора окон достигнут.');self.finish();return
@@ -225,14 +239,12 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
         if task['steps']>=MAX_STEPS:self.append('Система','Лимит действий достигнут.');self.finish();return
         desc=core.describe_v2(a,target); sig=json.dumps(a,sort_keys=True,ensure_ascii=False)
         if sig in task['seen']:self.append('Система','Повтор того же действия остановлен.');self.finish();return
-        automatic=self.auto_safe.get() and not task['screen'] and core.may_run_without_confirmation(a)
-        if not automatic:
-            if self.has_float():self.show_full()
-            if not (self.confirm_window(desc,a,image,task['steps']+1) if a['name'] in core.WINDOW_ACTIONS else messagebox.askyesno('Подтверждение · шаг '+str(task['steps']+1),desc+'\n\nВыполнить один шаг?')):
-                self.append('Система','Отменено пользователем.');self.finish();return
-        else:self.append('Действие',desc)
+        # Model-generated commands never inherit automatic execution permission.
+        if self.has_float():self.show_full()
+        if not (self.confirm_window(desc,a,image,task['steps']+1) if a['name'] in core.WINDOW_ACTIONS else messagebox.askyesno('Подтверждение · шаг '+str(task['steps']+1),desc+'\n\nВыполнить один шаг?')):
+            self.append('Система','Отменено пользователем.');self.finish();return
         if task['cancel'].is_set() or self.task is not task:self.finish('Остановлено');return
-        task['seen'].add(sig);task['steps']+=1;self.set_busy(True,'Выполняю безопасную команду…' if automatic else 'Выполняется подтверждённый шаг…')
+        task['seen'].add(sig);task['steps']+=1;self.set_busy(True,'Выполняется подтверждённый шаг…')
         if a['name'] in core.WINDOW_ACTIONS:
             self.withdraw();epoch=self.generation
             def do():
@@ -268,7 +280,7 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
         combo.set(choices[selected])
         auto=tk.BooleanVar(value=self.voice_auto_send.get());safe=tk.BooleanVar(value=self.auto_safe.get())
         modern_ui.ctk.CTkCheckBox(win,text='Автоматически отправлять после паузы',variable=auto).pack(anchor='w',padx=18,pady=10)
-        modern_ui.ctk.CTkCheckBox(win,text='Без подтверждений для безопасных локальных команд',variable=safe).pack(anchor='w',padx=18,pady=8)
+        modern_ui.ctk.CTkCheckBox(win,text='Прямые команды без подтверждения (открой, создай, проверь)',variable=safe).pack(anchor='w',padx=18,pady=8)
         self.label(win,'Озвучка: локальный нейросетевой голос Dmitri.',12,muted=True).pack(anchor='w',padx=18,pady=5)
         def save():
             i=choices.index(combo.get())
@@ -342,11 +354,18 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
                 elif kind=='reply':
                     self.end_preview()
                     if not self.task:self.finish();continue
-                    raw,target,image=value;reply,a=unified.parse(raw,allow_windows=target is not None,allow_actions=not self.task['screen_only']);self.last_reply=reply;self.append('SkyAgent',reply)
+                    raw,target,image=value;reply,a=unified.parse(raw,allow_windows=target is not None,allow_actions=not self.task['screen_only'])
+                    if a and not core.action_request(self.task['prompt']):
+                        self.last_reply='';self.append('Система','Модель предложила незапрошенное действие. Оно не выполнено.');self.finish();continue
+                    self.last_reply=reply;self.append('SkyAgent',reply)
                     if a:self.action_confirm(a,target,image)
                     else:
                         self.history.extend([{'role':'user','content':self.task['prompt'][:3000]},{'role':'assistant','content':reply[:3000]}]);self.history=self.history[-6:];self.finish()
                         if self.auto_speech.get() and self.last_reply:self.speak()
+                elif kind=='direct_action':
+                    prompt,result=value;self.last_reply=str(result);self.append('Результат Windows',result)
+                    self.history.extend([{'role':'user','content':prompt[:3000]},{'role':'assistant','content':str(result)[:3000]}]);self.history=self.history[-6:];self.finish()
+                    if self.auto_speech.get():self.speak()
                 elif kind=='action':
                     desc,result=value;self.append('Результат Windows',result)
                     if self.task:
