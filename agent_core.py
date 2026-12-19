@@ -102,6 +102,12 @@ def validate_action(action):
     return {'name':name, 'args':dict(args)}
 
 
+def may_run_without_confirmation(action):
+    """Only validated, bounded local tools; never generic window controls."""
+    try:a=validate_action(action)
+    except (ValueError,TypeError):return False
+    return a['name'] in {'create_desktop_folder','open_app','system_status','list_desktop','open_desktop'}
+
 def desktop_path():
     if os.name == 'nt':
         import ctypes

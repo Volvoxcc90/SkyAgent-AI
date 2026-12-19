@@ -18,7 +18,7 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
       - name: Check Python syntax
-        run: python -m compileall -q main.py modern_ui.py agent_core.py agent_final.py unified_agent.py local_voice.py fetch_voice_model.py tests
+        run: python -m compileall -q main.py modern_ui.py agent_core.py agent_final.py unified_agent.py local_voice.py neural_voice.py fetch_voice_model.py fetch_tts_model.py tests
       - name: Test
         run: python -m unittest discover -s tests -v
       - name: Test source UI before packaging

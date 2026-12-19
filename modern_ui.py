@@ -1,5 +1,7 @@
 """Material-inspired UI for the existing unified agent. No action logic here."""
 import tkinter as tk
+import math
+import time
 from tkinter import ttk
 import customtkinter as ctk
 
@@ -52,7 +54,7 @@ class ModernUI:
         brand=ctk.CTkFrame(self.sidebar,fg_color=RAIL,bg_color=RAIL,corner_radius=0)
         brand.grid(row=0,column=0,sticky='ew',padx=16,pady=(22,12))
         self.label(brand,'✦  SkyAgent',23,weight='bold').pack(anchor='w')
-        self.label(brand,'LOCAL AI  /  5.2',11,muted=True,weight='bold').pack(anchor='w',pady=(3,0))
+        self.label(brand,'LOCAL AI  /  5.3',11,muted=True,weight='bold').pack(anchor='w',pady=(3,0))
         self.action(self.sidebar,'＋  Новый чат',self.clear,True).grid(row=1,column=0,sticky='ew',padx=16,pady=6)
         self.label(self.sidebar,'ИНСТРУМЕНТЫ',11,muted=True,weight='bold').grid(row=2,column=0,sticky='w',padx=19,pady=(18,4))
         for row,(txt,cmd) in enumerate([
@@ -149,6 +151,7 @@ class ModernUI:
         self.log.insert('end',who+'\n','user_label' if is_user else 'speaker')
         self.log.insert('end',str(text)+'\n\n','error' if error else ('user_body' if is_user else 'assistant_body'))
         self.log.config(state='disabled');self.log.see('end')
+        if who in ('SkyAgent','Ошибка','Whisper','Система','Результат Windows','Действие','Ошибка действия'):self.float_feedback(text)
     def compact(self):
         if self.state()=='zoomed':self.state('normal')
         self.compact_mode=not self.compact_mode
@@ -205,46 +208,107 @@ class ModernUI:
         walk(self)
         self.theme()
         if persist:self.save()
+    def has_float(self):
+        w=getattr(self,'float_window',None)
+        return w is not None and bool(w.winfo_exists())
     def open_float(self):
-        # A separate, user-invoked control panel; no automatic listening.
-        if self.float_window is not None and self.float_window.winfo_exists():
+        if self.has_float():
             self.float_window.lift();self.float_window.focus_force();return
         w=ctk.CTkToplevel(self);self.float_window=w
-        w.title('SkyAgent · быстрый помощник');w.geometry('460x250');w.minsize(420,250)
+        w.title('SkyAgent · быстрый помощник')
         w.configure(fg_color=BG);w.attributes('-topmost',True)
-        x=max(0,w.winfo_screenwidth()-490);y=max(0,w.winfo_screenheight()-325)
-        w.geometry(f'460x250+{x}+{y}')
+        w.overrideredirect(True)
+        width,height=440,360
+        x=max(0,(w.winfo_screenwidth()-width)//2);y=max(0,w.winfo_screenheight()-height-100)
+        w.geometry(f'{width}x{height}+{x}+{y}')
         w.protocol('WM_DELETE_WINDOW',self.close_float)
-        shell=ctk.CTkFrame(w,fg_color=PANEL,bg_color=BG,corner_radius=20,border_width=1,border_color=BORDER)
-        shell.pack(fill='both',expand=True,padx=10,pady=10)
-        top=ctk.CTkFrame(shell,fg_color=PANEL,corner_radius=0);top.pack(fill='x',padx=13,pady=(12,4))
-        self.label(top,'✦  SkyAgent',18,weight='bold').pack(side='left')
-        self.action(top,'Развернуть',self.show_full,controlled=False,width=100).pack(side='right')
-        self.label(shell,textvariable=self.status,size=11,muted=True,wraplength=410).pack(anchor='w',padx=14,pady=(3,5))
-        self.float_entry=ctk.CTkEntry(shell,placeholder_text='Спроси или дай команду…',fg_color=FIELD,border_color=BORDER,text_color=TEXT,height=42,corner_radius=14)
-        self.float_entry.pack(fill='x',padx=13,pady=5);self.float_entry.bind('<Return>',lambda e:(self.float_send(),'break')[1])
-        row=ctk.CTkFrame(shell,fg_color=PANEL,corner_radius=0);row.pack(fill='x',padx=13,pady=7)
-        self.float_mic=self.action(row,'● Голос',self.float_voice,True,False,86);self.float_mic.pack(side='left',padx=(0,5))
-        self.float_done=self.action(row,'Готово',self.finish_recording,False,False,72);self.float_done.pack(side='left',padx=(0,5))
-        self.float_stop=self.action(row,'Стоп',self.stop,False,False,64);self.float_stop.pack(side='left')
-        self.float_submit=self.action(row,'Отправить →',self.float_send,True,False,110);self.float_submit.pack(side='right')
-        self.sync_float();w.lift();self.float_entry.focus_set()
+        w.bind('<Escape>',lambda e:self.dismiss_float())
+        shell=ctk.CTkFrame(w,fg_color=PANEL,bg_color=BG,corner_radius=24,border_width=1,border_color=BORDER)
+        shell.pack(fill='both',expand=True,padx=2,pady=2)
+        top=ctk.CTkFrame(shell,fg_color=PANEL,corner_radius=0);top.pack(fill='x',padx=14,pady=(12,4))
+        title=self.label(top,'✦  SkyAgent',18,weight='bold');title.pack(side='left')
+        def drag_start(e):self._float_drag=(e.x_root-w.winfo_x(),e.y_root-w.winfo_y())
+        def drag(e):
+            if hasattr(self,'_float_drag'):
+                dx,dy=self._float_drag
+                x=max(0,min(w.winfo_screenwidth()-120,e.x_root-dx))
+                y=max(0,min(w.winfo_screenheight()-60,e.y_root-dy))
+                w.geometry(f'+{x}+{y}')
+        for widget in (top,title):
+            widget.bind('<ButtonPress-1>',drag_start)
+            widget.bind('<B1-Motion>',drag)
+        self.action(top,'×',self.dismiss_float,controlled=False,width=34).pack(side='right',padx=(5,0))
+        self.action(top,'↗',self.show_full,controlled=False,width=38).pack(side='right')
+        self.float_wave=tk.Canvas(shell,height=52,bg=color(PANEL,self.dark),highlightthickness=0)
+        self.float_wave.pack(fill='x',padx=16,pady=(3,0))
+        self.label(shell,textvariable=self.status,size=11,muted=True,wraplength=390).pack(anchor='center',padx=12,pady=(0,5))
+        self.float_answer=ctk.CTkTextbox(shell,height=96,corner_radius=14,fg_color=FIELD,text_color=TEXT,font=('Segoe UI',12),wrap='word')
+        self.float_answer.pack(fill='both',expand=True,padx=12,pady=4)
+        self.float_answer.insert('1.0',self.last_reply or 'Нажми «Голос» или введи запрос.')
+        self.float_answer.configure(state='disabled')
+        self.float_entry=ctk.CTkEntry(shell,placeholder_text='Спроси или дай команду…',fg_color=FIELD,border_color=BORDER,text_color=TEXT,height=40,corner_radius=14)
+        self.float_entry.pack(fill='x',padx=12,pady=(5,3));self.float_entry.bind('<Return>',lambda e:(self.float_send(),'break')[1])
+        row=ctk.CTkFrame(shell,fg_color=PANEL,corner_radius=0);row.pack(fill='x',padx=12,pady=(4,9))
+        self.float_mic=self.action(row,'● Голос',self.float_voice,True,False,88);self.float_mic.pack(side='left',padx=(0,5))
+        self.float_done=self.action(row,'Готово',self.finish_recording,False,False,68);self.float_done.pack(side='left',padx=(0,5))
+        self.float_stop=self.action(row,'Стоп',self.stop,False,False,58);self.float_stop.pack(side='left')
+        self.float_submit=self.action(row,'Отправить →',self.float_send,True,False,104);self.float_submit.pack(side='right')
+        self._float_animation=None
+        self.sync_float();w.lift();self.float_entry.focus_set();self.animate_float()
+    def animate_float(self):
+        if not self.has_float():return
+        c=self.float_wave;c.delete('all')
+        width=max(100,c.winfo_width());mid=width/2
+        accent=color(PRIMARY,self.dark);muted=color(MUTED,self.dark)
+        recording=self.voice_active and self.voice_end_btn.cget('state')=='normal'
+        level=max(0,min(10,self.float_level)) if recording else 0
+        phase=time.monotonic()*5
+        for i in range(23):
+            x=mid+(i-11)*9
+            if recording:
+                h=3+min(21,level*2.2)*(.25+.75*abs(math.sin(i*.71+phase)))*(1-abs(i-11)/15)
+            elif self.busy:h=3+10*abs(math.sin(i*.6+phase))
+            else:h=3+4*(1-abs(i-11)/12)
+            c.create_line(x,26-h,x,26+h,fill=accent if recording or self.busy else muted,width=4,capstyle='round')
+        self._float_animation=self.float_window.after(85,self.animate_float)
+    def float_feedback(self,text):
+        if not self.has_float():return
+        self.float_answer.configure(state='normal')
+        self.float_answer.delete('1.0','end');self.float_answer.insert('1.0',str(text))
+        self.float_answer.configure(state='disabled')
+    def float_clear_entry(self):
+        if not self.has_float():return
+        self.float_entry.configure(state='normal')
+        self.float_entry.delete(0,'end')
+        self.sync_float()
     def close_float(self):
         w=getattr(self,'float_window',None)
-        if w is not None and w.winfo_exists():w.destroy()
-        self.float_window=None
+        if w is not None and w.winfo_exists():
+            timer=getattr(self,'_float_animation',None)
+            if timer is not None:
+                try:w.after_cancel(timer)
+                except tk.TclError:pass
+            w.destroy()
+        self.float_window=None;self._float_animation=None
+    def dismiss_float(self):
+        if self.voice_active:self.stop()
+        self.close_float()
     def show_full(self):
         self.close_float();self.deiconify();self.lift();self.focus_force();self.entry.focus_set()
     def float_send(self):
         if self.busy:return
         text=self.float_entry.get().strip()
         if not text:return
-        self.show_full();self.fill(text);self.send()
+        self.fill(text,focus=False)
+        if len(self.verified)==1 and self.model.get() in self.verified and len(text)<=6000:
+            self.float_clear_entry()
+        self.float_feedback('Обрабатываю запрос…');self.send()
     def float_voice(self):
-        if not self.busy:self.offline_voice()
+        if self.busy:return
+        self.fill(self.float_entry.get(),focus=False)
+        self.float_feedback('Слушаю…');self.offline_voice()
     def sync_float(self):
-        w=getattr(self,'float_window',None)
-        if w is None or not w.winfo_exists():return
+        if not self.has_float():return
         self.float_mic.configure(state='disabled' if self.busy else 'normal')
         self.float_submit.configure(state='disabled' if self.busy else 'normal')
         self.float_entry.configure(state='disabled' if self.busy else 'normal')
