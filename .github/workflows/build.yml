@@ -20,7 +20,7 @@ jobs:
       - name: Test
         run: python -m unittest discover -s tests -v
       - name: Build executable
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name SkyAgent --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all onnxruntime --collect-all tokenizers --collect-all _sounddevice_data --copy-metadata faster-whisper --copy-metadata ctranslate2 main.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name SkyAgent --collect-all customtkinter --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all onnxruntime --collect-all tokenizers --collect-all _sounddevice_data --copy-metadata faster-whisper --copy-metadata ctranslate2 main.py
       - name: Bundle multilingual Whisper model
         run: python fetch_voice_model.py
       - name: Test packaged Whisper without microphone
@@ -30,6 +30,13 @@ jobs:
           $p = Start-Process -FilePath "$PWD\dist\SkyAgent.exe" -ArgumentList @('--voice-self-test', ('"' + $report + '"')) -PassThru -Wait
           if (Test-Path $report) { Get-Content $report }
           if ($p.ExitCode -ne 0 -or !(Test-Path $report)) { throw 'Packaged voice check failed' }
+      - name: Test packaged UI
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD 'ui-check.txt'
+          $p = Start-Process -FilePath "$PWD\dist\SkyAgent.exe" -ArgumentList @('--ui-self-test', ('"' + $report + '"')) -PassThru -Wait
+          if (Test-Path $report) { Get-Content $report }
+          if ($p.ExitCode -ne 0 -or !(Test-Path $report)) { throw 'Packaged UI check failed' }
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:

@@ -32,22 +32,37 @@ def wav_bytes(data,rate):
     out.seek(0)
     return out
 
-def record(cancel,finish,seconds=MAX_SECONDS):
+def input_devices():
+    import sounddevice as sd
+    return [(i,str(d['name'])) for i,d in enumerate(sd.query_devices()) if d['max_input_channels']>0]
+
+def record(cancel,finish,seconds=MAX_SECONDS,device=None,on_level=None):
     import sounddevice as sd
     if cancel.is_set():raise RuntimeError('Запись отменена.')
-    device=sd.query_devices(kind='input')
-    rate=int(device['default_samplerate'])
+    info=sd.query_devices(device,kind='input')
+    rate=int(info['default_samplerate'])
+    try:sd.check_input_settings(device=device,channels=1,dtype='int16',samplerate=rate)
+    except Exception:
+        rate=16000
+        try:sd.check_input_settings(device=device,channels=1,dtype='int16',samplerate=rate)
+        except Exception as e:raise RuntimeError('Микрофон не поддерживает выбранный формат. Выбери другое устройство: '+str(e)) from e
     blocks=queue.Queue(maxsize=128)
     errors=[]
     def callback(data,frames,timing,status):
         if status:errors.append(str(status))
         try:blocks.put_nowait(bytes(data))
         except queue.Full:errors.append('Переполнение буфера')
-    deadline=time.monotonic()+min(MAX_SECONDS,max(1,seconds))
     chunks=[]
-    with sd.RawInputStream(samplerate=rate,channels=1,dtype='int16',blocksize=max(1,rate//10),callback=callback):
+    import numpy as np
+    with sd.RawInputStream(device=device,samplerate=rate,channels=1,dtype='int16',blocksize=max(1,rate//10),callback=callback):
+        deadline=time.monotonic()+min(MAX_SECONDS,max(1,seconds))
         while time.monotonic()<deadline and not finish.is_set() and not cancel.is_set():
-            try:chunks.append(blocks.get(timeout=.1))
+            try:
+                chunk=blocks.get(timeout=.1);chunks.append(chunk)
+                if on_level:
+                    x=np.frombuffer(chunk,dtype='<i2').astype(np.float32)/32768
+                    level=min(10,round(float(np.sqrt(np.mean(x*x)))*65)) if len(x) else 0
+                    on_level(level)
             except queue.Empty:pass
     if cancel.is_set():raise RuntimeError('Запись отменена.')
     while not blocks.empty():chunks.append(blocks.get_nowait())
@@ -68,9 +83,10 @@ def transcribe(data,rate,cancel):
         texts.append(part.text.strip())
     return ' '.join(texts).strip()[:4000]
 
-def listen(cancel,finish,on_phase):
+def listen(cancel,finish,on_phase,device=None,on_level=None):
     require_model()
-    data,rate=record(cancel,finish)
+    try:data,rate=record(cancel,finish,device=device,on_level=on_level)
+    except Exception as e:raise RuntimeError('Ошибка записи: '+str(e)+' · Проверь разрешение на микрофон и устройство ввода Windows.') from e
     if cancel.is_set():raise RuntimeError('Запись отменена.')
     on_phase()
     return transcribe(data,rate,cancel)
