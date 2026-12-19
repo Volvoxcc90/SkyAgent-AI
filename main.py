@@ -12,10 +12,11 @@ import agent_core as core
 import agent_final as final
 import unified_agent as unified
 import local_voice
+import neural_voice
 import modern_ui
 import sys
 
-VERSION='5.1.2'
+VERSION='5.2.0'
 CONFIG=Path(os.getenv('LOCALAPPDATA',str(Path.home()))) / 'SkyAgent' / 'settings.json'
 MAX_STEPS=5
 
@@ -27,8 +28,8 @@ def load_settings():
 
 class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
     def __init__(self, auto_start=True):
-        super().__init__(); self.title('SkyAgent AI · 5.1.2'); self.geometry('1100x760'); self.minsize(960,620)
-        self.s=load_settings(); self.dark=bool(self.s.get('dark',True));self.theme_name=modern_ui.valid_theme(self.s.get('theme','Midnight' if self.dark else 'Porcelain'));self.dark=modern_ui.PALETTES[self.theme_name][0]; self.busy=False; self.generation=0; self.events=queue.Queue(); self.history=[]; self.last_reply=''; self.task=None; self.target=None; self.windows={}; self.downloaded=[]; self.verified=[]; self.cancel=threading.Event(); self.preview_open=False; self.voice_finish=threading.Event()
+        super().__init__(); self.title('SkyAgent AI · 5.2'); self.geometry('1100x760'); self.minsize(960,620)
+        self.s=load_settings(); self.dark=bool(self.s.get('dark',True));self.theme_name=modern_ui.valid_theme(self.s.get('theme','Midnight' if self.dark else 'Porcelain'));self.dark=modern_ui.PALETTES[self.theme_name][0]; self.busy=False; self.generation=0; self.events=queue.Queue(); self.history=[]; self.last_reply=''; self.task=None; self.target=None; self.windows={}; self.downloaded=[]; self.verified=[]; self.cancel=threading.Event(); self.preview_open=False; self.voice_finish=threading.Event();self.mic_saved=self.s.get('microphone');self.voice_active=False;self.voice_draft='';self.voice_auto_send=tk.BooleanVar(value=self.s.get('voice_auto_send',True))
         self.port=tk.StringVar(value=str(self.s.get('port',1234))); self.token=tk.StringVar(); self.model=tk.StringVar(value=self.s.get('model','')); self.modelkey=tk.StringVar(value=self.s.get('modelkey','')); self.context=tk.StringVar(value=self.s.get('context','8192')); self.gpu=tk.StringVar(value=self.s.get('gpu','auto')); self.auto_speech=tk.BooleanVar(value=False); self.target_var=tk.StringVar(); self.status=tk.StringVar(value='Запуск…'); self.metrics=tk.StringVar(value='RAM —  ·  VRAM —'); self.top=tk.BooleanVar(value=False)
         self.configure(fg_color=modern_ui.PALETTES[self.theme_name][1][0]); self.style=ttk.Style(self); self.style.theme_use('clam'); self.controls=[]; self.combo_controls=[]; self.build(); self.theme(); self.protocol('WM_DELETE_WINDOW',self.close); self.hotkey_stop=threading.Event()
         if auto_start:
@@ -42,7 +43,7 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
     def toggle_theme(self):self.theme_picker()
     def save(self):
         try:
-            CONFIG.parent.mkdir(parents=True,exist_ok=True); CONFIG.write_text(json.dumps({'dark':self.dark,'theme':self.theme_name,'port':self.port.get(),'model':self.model.get(),'modelkey':self.modelkey.get(),'context':self.context.get(),'gpu':self.gpu.get()},ensure_ascii=False),encoding='utf-8')
+            CONFIG.parent.mkdir(parents=True,exist_ok=True); CONFIG.write_text(json.dumps({'dark':self.dark,'theme':self.theme_name,'microphone':self.mic_saved,'voice_auto_send':self.voice_auto_send.get(),'port':self.port.get(),'model':self.model.get(),'modelkey':self.modelkey.get(),'context':self.context.get(),'gpu':self.gpu.get()},ensure_ascii=False),encoding='utf-8')
         except OSError:pass
     def fill(self,text):self.entry.delete('1.0','end');self.entry.insert('1.0',text);self.entry.focus_set()
     def clear(self):
@@ -58,7 +59,7 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
         for w in self.controls:w.config(state='disabled' if b else 'normal')
         for w in self.combo_controls:w.config(state='disabled' if b else 'readonly')
         self.stop_btn.config(state='normal' if b else 'disabled')
-        if not b:self.voice_end_btn.config(state='disabled')
+        if not b:self.voice_end_btn.config(state='disabled');self.voice_active=False;self.entry.configure(state='normal')
         self.sync_float()
     def worker(self,kind,fn):
         epoch=self.generation
@@ -68,7 +69,9 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
         threading.Thread(target=run,daemon=True).start()
     def stop(self):
         if not self.busy:return
-        self.cancel.set();self.voice_finish.set();self.voice_end_btn.config(state='disabled');self.end_preview();self.generation+=1;self.task=None;self.target=None;self.status.set('Остановлено · ожидаем завершения текущего запроса');self.animate_busy(False);self.stop_btn.config(state='disabled');self.sync_float();self.append('Система','Дальнейшие действия отменены. Уже начатый API-запрос или операция могут завершиться; новые шаги не выполняются.')
+        self.cancel.set();self.voice_finish.set();
+        if self.voice_active:self.voice_text('');self.voice_active=False;self.entry.configure(state='normal')
+        self.voice_end_btn.config(state='disabled');self.end_preview();self.generation+=1;self.task=None;self.target=None;self.status.set('Остановлено · ожидаем завершения текущего запроса');self.animate_busy(False);self.stop_btn.config(state='disabled');self.sync_float();self.append('Система','Дальнейшие действия отменены. Уже начатый API-запрос или операция могут завершиться; новые шаги не выполняются.')
     def api(self):return core.LocalAPI(self.port.get(),self.token.get())
     def connect(self):
         if self.busy:return
@@ -237,33 +240,55 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
         self.voice_end_btn.config(state='disabled');self.sync_float()
         self.status.set('Завершение записи…')
     def select_microphone(self):
-        try:items=local_voice.input_devices()
-        except Exception as e:self.append('Микрофон',str(e)+'\nПроверь Параметры Windows → Конфиденциальность → Микрофон.',True);return None
-        if not items:self.append('Микрофон','Устройства ввода не найдены. Проверь подключение и разрешение Windows.',True);return None
-        win=tk.Toplevel(self);win.title('Whisper · микрофон');win.geometry('570x235');win.transient(self);win.grab_set()
-        ttk.Label(win,text='Выбери микрофон. Аудио останется на компьютере.',wraplength=530).pack(padx=16,pady=(18,9))
-        choices=['По умолчанию']+[f"{i} · {name}" for i,name in items]
-        combo=ttk.Combobox(win,values=choices,state='readonly',width=60);combo.current(0);combo.pack(fill='x',padx=18,pady=6)
-        ttk.Label(win,text='До 15 секунд. Нажми «Готово», чтобы завершить запись. Индикатор внизу покажет уровень сигнала.',wraplength=530).pack(padx=16,pady=10)
-        picked=[]
-        def yes():
-            i=combo.current()
-            if i>=0:picked.append((True,None if i==0 else items[i-1][0]));win.destroy()
-        bar=ttk.Frame(win);bar.pack(pady=5);ttk.Button(bar,text='Отмена',command=win.destroy).pack(side='left',padx=5);ttk.Button(bar,text='Начать запись',command=yes).pack(side='left',padx=5)
-        self.wait_window(win)
-        return picked[0] if picked else None
+        if self.busy:return
+        try:items=local_voice.device_options()
+        except Exception as e:self.append('Микрофон',str(e),True);return
+        if not items:self.append('Микрофон','Устройства ввода не найдены.',True);return
+        win=modern_ui.ctk.CTkToplevel(self);win.title('Настройки голоса');win.geometry('620x320');win.configure(fg_color=modern_ui.BG);win.transient(self);win.grab_set()
+        self.label(win,'Микрофон и диктовка',20,weight='bold').pack(anchor='w',padx=18,pady=(18,8))
+        self.label(win,'Устройство сохраняется после выбора.',12,muted=True).pack(anchor='w',padx=18)
+        choices=['По умолчанию']+[f"{i} · {name} ({host})" for i,name,host in items]
+        combo=modern_ui.ctk.CTkComboBox(win,values=choices,state='readonly',width=560);combo.pack(fill='x',padx=18,pady=12)
+        selected=0
+        try:
+            ident=local_voice.resolve_device(self.mic_saved,items)
+            if ident is not None:selected=next(i+1 for i,row in enumerate(items) if row[0]==ident)
+        except RuntimeError:pass
+        combo.set(choices[selected])
+        auto=tk.BooleanVar(value=self.voice_auto_send.get())
+        modern_ui.ctk.CTkCheckBox(win,text='Автоматически отправлять после паузы',variable=auto).pack(anchor='w',padx=18,pady=10)
+        self.label(win,'Озвучка: локальный нейросетевой голос Dmitri.',12,muted=True).pack(anchor='w',padx=18,pady=5)
+        def save():
+            i=choices.index(combo.get())
+            if i==0:self.mic_saved=None
+            else:
+                ident,name,host=items[i-1];self.mic_saved={'index':ident,'name':name,'host':host}
+            self.voice_auto_send.set(auto.get());self.save();win.destroy()
+        self.action(win,'Сохранить',save,True,False).pack(anchor='e',padx=18,pady=12)
+    def voice_text(self,value):
+        self.entry.configure(state='normal')
+        self.entry.delete('1.0','end');self.entry.insert('1.0',self.voice_draft+(' ' if self.voice_draft and value else '')+value)
+        if self.voice_active:self.entry.configure(state='disabled')
+        w=getattr(self,'float_window',None)
+        if w is not None and w.winfo_exists():
+            state=self.float_entry.cget('state');self.float_entry.configure(state='normal')
+            self.float_entry.delete(0,'end');self.float_entry.insert(0,value);self.float_entry.configure(state=state)
     def offline_voice(self):
         if self.busy:return
         try:local_voice.require_model()
         except Exception as e:self.append('Ошибка Whisper',str(e),True);return
-        selected=self.select_microphone()
-        if selected is None:return
-        device=selected[1]
+        self.voice_draft=self.entry.get('1.0','end-1c').strip()
         self.cancel=threading.Event();self.voice_finish=threading.Event()
-        cancel=self.cancel;finish=self.voice_finish;epoch=self.generation
-        self.set_busy(True,'Слушаю · нажми «Готово» после фразы')
+        cancel=self.cancel;finish=self.voice_finish;epoch=self.generation;saved=self.mic_saved
+        self.set_busy(True,'Слушаю · остановлюсь после паузы')
+        self.voice_active=True;self.entry.configure(state='disabled')
         self.voice_end_btn.config(state='normal');self.sync_float()
-        self.worker('voice',lambda:local_voice.listen(cancel,finish,lambda:self.events.put((epoch,'voice_phase',None)),device=device,on_level=lambda level:self.events.put((epoch,'voice_level',level))))
+        def work():
+            device=local_voice.resolve_device(saved,local_voice.device_options()) if saved else None
+            return local_voice.listen_live(cancel,finish,lambda:self.events.put((epoch,'voice_phase',None)),device=device,
+                on_level=lambda level:self.events.put((epoch,'voice_level',level)),
+                on_text=lambda text:self.events.put((epoch,'voice_partial',text)))
+        self.worker('voice',work)
     def dictate(self):
         self.entry.focus_force()
         if os.name=='nt':
@@ -271,13 +296,11 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
                 u=ctypes.windll.user32;u.keybd_event(0x5B,0,0,0);u.keybd_event(0x48,0,0,0);u.keybd_event(0x48,0,2,0);u.keybd_event(0x5B,0,2,0)
             self.after(150,invoke)
     def speak(self):
-        if not self.last_reply:return
-        text=self.last_reply[:3000];script="$ErrorActionPreference='Stop'; [Console]::InputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $v=$s.GetInstalledVoices() | Where-Object {$_.Enabled -and $_.VoiceInfo.Culture.Name -like 'ru*'} | Select-Object -First 1; if($v){$s.SelectVoice($v.VoiceInfo.Name)}; $s.Speak([Console]::In.ReadToEnd()); $s.Dispose()"
-        def work():
-            exe=Path(os.getenv('SystemRoot',r'C:\Windows'))/'System32'/'WindowsPowerShell'/'v1.0'/'powershell.exe';r=subprocess.run([str(exe),'-NoProfile','-NonInteractive','-Command',script],input=text.encode('utf-8'),capture_output=True,timeout=180,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));
-            if r.returncode:raise RuntimeError('Ошибка системного синтеза речи.')
-            return 'Озвучивание завершено.'
-        self.set_busy(True,'Озвучивание…');self.worker('speech',work)
+        if self.busy or not self.last_reply:return
+        text=self.last_reply[:3000]
+        self.cancel=threading.Event();cancel=self.cancel
+        self.set_busy(True,'Нейросетевой голос · озвучивание…')
+        self.worker('speech',lambda:neural_voice.speak(text,cancel))
     def metrics_tick(self):
         def work():
             import psutil,shutil
@@ -297,7 +320,7 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
                     self.open_float()
                     continue
                 if epoch!=self.generation:
-                    if kind not in ('preview','voice_phase','voice_level'):self.set_busy(False,'Остановлено')
+                    if kind not in ('preview','voice_phase','voice_level','voice_partial'):self.set_busy(False,'Остановлено')
                     continue
                 if kind=='connected':
                     ids,self.verified,diagnostic=value;self.models.config(values=self.verified);self.model.set(self.model.get() if self.model.get() in self.verified else (self.verified[0] if len(self.verified)==1 else ''));self.set_busy(False,'Подключено · '+self.verified[0] if self.verified else 'Модель не подтверждена');self.save()
@@ -321,14 +344,19 @@ class SkyAgent(modern_ui.ModernUI,modern_ui.ctk.CTk):
                             if self.task['steps']>=5:self.append('Система','Достигнут лимит 5 действий. Проверь результат.')
                             self.history.extend([{'role':'user','content':self.task['prompt'][:3000]},{'role':'assistant','content':('Подтверждённые результаты: '+ '\n'.join(self.task['results']))[-3000:]}]);self.history=self.history[-6:];self.finish()
                     else:self.finish()
+                elif kind=='voice_partial':
+                    if self.voice_active:self.voice_text(value)
                 elif kind=='voice_level':
                     self.status.set('Запись · микрофон '+('▮'*value)+('·'*(10-value)))
                 elif kind=='voice_phase':
                     self.voice_end_btn.config(state='disabled');self.status.set('Whisper · распознавание на CPU…');self.sync_float()
                 elif kind=='voice':
-                    self.finish('Голос распознан' if value else 'Речь не распознана'); self.show_full();self.fill(value)
-                    if not value:self.append('Whisper','Речь не распознана. Проверь выбранный микрофон и уровень сигнала, произнеси фразу громче. Можно использовать Win+H.')
-                    if value and messagebox.askyesno('Голосовой запрос','Отправить распознанный текст?\n\n'+value):self.send()
+                    self.finish('Голос распознан' if value else 'Речь не распознана')
+                    self.voice_text(value)
+                    if value:
+                        self.show_full()
+                        if self.voice_auto_send.get():self.send()
+                    else:self.append('Whisper','Речь не распознана. Проверь уровень сигнала или настройки микрофона.')
                 elif kind=='action_error':
                     self.append('Ошибка действия',value,True)
                     if self.task and self.task['steps']<MAX_STEPS and self.task['retries']<1 and messagebox.askyesno('Перепланирование','Действие завершилось ошибкой или его результат не подтверждён. Проверь окно. Разрешить предложить другой шаг?'):
@@ -365,6 +393,12 @@ if __name__=='__main__':
             app.compact();app.update();app.destroy()
             Path(sys.argv[2]).write_text('UI startup, eight palettes, retained chat/draft, preview, busy, compact and floating panel OK',encoding='utf-8')
         except Exception as e:
+            import traceback
+            Path(sys.argv[2]).write_text(traceback.format_exc(),encoding='utf-8');sys.exit(1)
+        sys.exit(0)
+    if len(sys.argv)==3 and sys.argv[1]=='--tts-self-test':
+        try:Path(sys.argv[2]).write_text(neural_voice.self_test(),encoding='utf-8')
+        except Exception:
             import traceback
             Path(sys.argv[2]).write_text(traceback.format_exc(),encoding='utf-8');sys.exit(1)
         sys.exit(0)

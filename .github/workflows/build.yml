@@ -29,9 +29,18 @@ jobs:
           if (Test-Path source-ui-check.txt) { Get-Content source-ui-check.txt }
           if ($code -ne 0 -or !(Test-Path source-ui-check.txt)) { throw 'Source UI check failed' }
       - name: Build executable
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name SkyAgent --collect-all customtkinter --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all onnxruntime --collect-all tokenizers --collect-all _sounddevice_data --copy-metadata faster-whisper --copy-metadata ctranslate2 main.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name SkyAgent --collect-all sherpa_onnx --collect-all customtkinter --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all onnxruntime --collect-all tokenizers --collect-all _sounddevice_data --copy-metadata faster-whisper --copy-metadata ctranslate2 main.py
       - name: Bundle multilingual Whisper model
         run: python fetch_voice_model.py
+      - name: Bundle neural Russian voice
+        run: python fetch_tts_model.py
+      - name: Test packaged neural speech
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD 'tts-check.txt'
+          $p = Start-Process -FilePath "$PWD\dist\SkyAgent.exe" -ArgumentList @('--tts-self-test', ('"' + $report + '"')) -PassThru -Wait
+          if (Test-Path $report) { Get-Content $report }
+          if ($p.ExitCode -ne 0 -or !(Test-Path $report)) { throw 'Packaged TTS check failed' }
       - name: Test packaged Whisper without microphone
         shell: pwsh
         run: |
@@ -53,4 +62,5 @@ jobs:
           path: |
             dist/SkyAgent.exe
             dist/voice-model/
+            dist/tts-model/
           if-no-files-found: error

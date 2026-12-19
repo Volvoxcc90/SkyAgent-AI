@@ -35,4 +35,16 @@ class VoiceTests(unittest.TestCase):
         arg=model.transcribe.call_args.args[0]
         self.assertIsInstance(arg,np.ndarray);self.assertEqual(arg.shape,(16000,))
 
+    def test_pause(self):
+        d=v.SilenceDetector()
+        self.assertFalse(d.update(0,3))
+        self.assertFalse(d.update(.05,.3))
+        self.assertFalse(d.update(0,1))
+        self.assertTrue(d.update(0,1.1))
+    def test_device(self):
+        options=[(8,'Mic','WASAPI'),(1,'Mic','MME')]
+        self.assertIsNone(v.resolve_device(None,options))
+        self.assertEqual(v.resolve_device({'index':2,'name':'Mic','host':'WASAPI'},options),8)
+        with self.assertRaises(RuntimeError):v.resolve_device({'name':'missing'},options)
+
 if __name__=='__main__':unittest.main()

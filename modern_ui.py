@@ -48,23 +48,24 @@ class ModernUI:
         self.columnconfigure(1,weight=1);self.rowconfigure(0,weight=1)
         self.sidebar=ctk.CTkFrame(self,fg_color=RAIL,bg_color=BG,corner_radius=0,width=210)
         self.sidebar.grid(row=0,column=0,sticky='nsew');self.sidebar.grid_propagate(False)
-        self.sidebar.columnconfigure(0,weight=1);self.sidebar.rowconfigure(9,weight=1)
+        self.sidebar.columnconfigure(0,weight=1);self.sidebar.rowconfigure(10,weight=1)
         brand=ctk.CTkFrame(self.sidebar,fg_color=RAIL,bg_color=RAIL,corner_radius=0)
         brand.grid(row=0,column=0,sticky='ew',padx=16,pady=(22,12))
         self.label(brand,'✦  SkyAgent',23,weight='bold').pack(anchor='w')
-        self.label(brand,'LOCAL AI  /  5.1.2',11,muted=True,weight='bold').pack(anchor='w',pady=(3,0))
+        self.label(brand,'LOCAL AI  /  5.2',11,muted=True,weight='bold').pack(anchor='w',pady=(3,0))
         self.action(self.sidebar,'＋  Новый чат',self.clear,True).grid(row=1,column=0,sticky='ew',padx=16,pady=6)
         self.label(self.sidebar,'ИНСТРУМЕНТЫ',11,muted=True,weight='bold').grid(row=2,column=0,sticky='w',padx=19,pady=(18,4))
         for row,(txt,cmd) in enumerate([
             ('Анализ окна',lambda:self.send(screen_only=True)),
             ('Настройки LM Studio',self.setup_dialog),
+            ('Настройки голоса',self.select_microphone),
             ('Проверить компьютер',lambda:self.fill('Проверь состояние компьютера')),
             ('Сохранить чат',self.export_chat),
             ('Озвучить ответ',self.speak)],3):
             self.action(self.sidebar,txt,cmd).grid(row=row,column=0,sticky='ew',padx=16,pady=4)
-        self.action(self.sidebar,'Мини-окно',self.compact,controlled=False).grid(row=8,column=0,sticky='ew',padx=16,pady=4)
-        self.label(self.sidebar,'ПРИВАТНОСТЬ',11,muted=True,weight='bold').grid(row=10,column=0,sticky='w',padx=19,pady=(8,2))
-        self.label(self.sidebar,'Локальный API\nДействия с подтверждением',11,muted=True,justify='left',wraplength=174).grid(row=11,column=0,sticky='w',padx=19,pady=(0,12))
+        self.action(self.sidebar,'Мини-окно',self.compact,controlled=False).grid(row=9,column=0,sticky='ew',padx=16,pady=4)
+        self.label(self.sidebar,'ПРИВАТНОСТЬ',11,muted=True,weight='bold').grid(row=11,column=0,sticky='w',padx=19,pady=(8,2))
+        self.label(self.sidebar,'Локальный API\nДействия с подтверждением',11,muted=True,justify='left',wraplength=174).grid(row=12,column=0,sticky='w',padx=19,pady=(0,12))
         main=ctk.CTkFrame(self,fg_color=BG,bg_color=BG,corner_radius=0)
         main.grid(row=0,column=1,sticky='nsew',padx=18,pady=14)
         main.columnconfigure(0,weight=1);main.rowconfigure(3,weight=1)
@@ -240,18 +241,12 @@ class ModernUI:
         if not text:return
         self.show_full();self.fill(text);self.send()
     def float_voice(self):
-        if self.busy:return
-        # Keep existing consent/device chooser; bring parent forward.
-        self.deiconify();self.lift()
-        w=self.float_window
-        if w is not None and w.winfo_exists():w.attributes('-topmost',False)
-        try:self.offline_voice()
-        finally:
-            if w is not None and w.winfo_exists():w.attributes('-topmost',True);w.lift()
+        if not self.busy:self.offline_voice()
     def sync_float(self):
         w=getattr(self,'float_window',None)
         if w is None or not w.winfo_exists():return
         self.float_mic.configure(state='disabled' if self.busy else 'normal')
         self.float_submit.configure(state='disabled' if self.busy else 'normal')
+        self.float_entry.configure(state='disabled' if self.busy else 'normal')
         self.float_done.configure(state=self.voice_end_btn.cget('state'))
         self.float_stop.configure(state=self.stop_btn.cget('state'))
