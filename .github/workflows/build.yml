@@ -8,7 +8,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,10 +20,21 @@ jobs:
       - name: Test
         run: python -m unittest discover -s tests -v
       - name: Build executable
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name SkyAgent main.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name SkyAgent --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all onnxruntime --collect-all tokenizers --collect-all _sounddevice_data --copy-metadata faster-whisper --copy-metadata ctranslate2 main.py
+      - name: Bundle multilingual Whisper model
+        run: python fetch_voice_model.py
+      - name: Test packaged Whisper without microphone
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD 'voice-check.txt'
+          $p = Start-Process -FilePath "$PWD\dist\SkyAgent.exe" -ArgumentList @('--voice-self-test', ('"' + $report + '"')) -PassThru -Wait
+          if (Test-Path $report) { Get-Content $report }
+          if ($p.ExitCode -ne 0 -or !(Test-Path $report)) { throw 'Packaged voice check failed' }
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
           name: SkyAgent-Windows-x64
-          path: dist/SkyAgent.exe
+          path: |
+            dist/SkyAgent.exe
+            dist/voice-model/
           if-no-files-found: error

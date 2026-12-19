@@ -11,8 +11,10 @@ from tkinter import ttk, messagebox, filedialog
 import agent_core as core
 import agent_final as final
 import unified_agent as unified
+import local_voice
+import sys
 
-VERSION='4.0.0'
+VERSION='4.1.0'
 CONFIG=Path(os.getenv('LOCALAPPDATA',str(Path.home()))) / 'SkyAgent' / 'settings.json'
 MAX_STEPS=5
 
@@ -24,8 +26,8 @@ def load_settings():
 
 class SkyAgent(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('SkyAgent AI · 4.0'); self.geometry('850x700'); self.minsize(760,560)
-        self.s=load_settings(); self.dark=bool(self.s.get('dark',True)); self.busy=False; self.generation=0; self.events=queue.Queue(); self.history=[]; self.last_reply=''; self.task=None; self.target=None; self.windows={}; self.downloaded=[]; self.verified=[]; self.cancel=threading.Event(); self.preview_open=False
+        super().__init__(); self.title('SkyAgent AI · 4.1'); self.geometry('850x700'); self.minsize(760,560)
+        self.s=load_settings(); self.dark=bool(self.s.get('dark',True)); self.busy=False; self.generation=0; self.events=queue.Queue(); self.history=[]; self.last_reply=''; self.task=None; self.target=None; self.windows={}; self.downloaded=[]; self.verified=[]; self.cancel=threading.Event(); self.preview_open=False; self.voice_finish=threading.Event()
         self.port=tk.StringVar(value=str(self.s.get('port',1234))); self.token=tk.StringVar(); self.model=tk.StringVar(value=self.s.get('model','')); self.modelkey=tk.StringVar(value=self.s.get('modelkey','')); self.context=tk.StringVar(value=self.s.get('context','8192')); self.gpu=tk.StringVar(value=self.s.get('gpu','auto')); self.auto_speech=tk.BooleanVar(value=False); self.target_var=tk.StringVar(); self.status=tk.StringVar(value='Запуск…'); self.metrics=tk.StringVar(value='RAM —  ·  VRAM —'); self.top=tk.BooleanVar(value=False)
         self.style=ttk.Style(self); self.style.theme_use('clam'); self.controls=[]; self.combo_controls=[]; self.build(); self.theme(); self.protocol('WM_DELETE_WINDOW',self.close); self.after(70,self.poll); self.after(250,self.connect); self.after(500,self.metrics_tick); self.hotkey_stop=threading.Event(); threading.Thread(target=final.hotkey_thread,args=(self.events,self.hotkey_stop),daemon=True).start()
     def button(self,parent,text,cmd,accent=False,controlled=True):
@@ -36,14 +38,14 @@ class SkyAgent(tk.Tk):
         w=ttk.Combobox(parent,textvariable=var,values=values,state='readonly',width=width); self.combo_controls.append(w); return w
     def build(self):
         self.columnconfigure(0,weight=1); self.rowconfigure(3,weight=1)
-        header=ttk.Frame(self,padding=(14,10)); header.grid(row=0,column=0,sticky='ew'); ttk.Label(header,text='SKYAGENT  /  AI  4.0',style='Title.TLabel').pack(side='left'); ttk.Label(header,textvariable=self.metrics,style='Muted.TLabel').pack(side='left',padx=15); ttk.Button(header,text='Тема',command=self.toggle_theme).pack(side='right'); ttk.Checkbutton(header,text='Поверх окон',variable=self.top,command=lambda:self.attributes('-topmost',self.top.get())).pack(side='right',padx=8)
+        header=ttk.Frame(self,padding=(14,10)); header.grid(row=0,column=0,sticky='ew'); ttk.Label(header,text='SKYAGENT  /  AI  4.1',style='Title.TLabel').pack(side='left'); ttk.Label(header,textvariable=self.metrics,style='Muted.TLabel').pack(side='left',padx=15); ttk.Button(header,text='Тема',command=self.toggle_theme).pack(side='right'); ttk.Checkbutton(header,text='Поверх окон',variable=self.top,command=lambda:self.attributes('-topmost',self.top.get())).pack(side='right',padx=8)
         conn=ttk.Frame(self,padding=(14,3)); conn.grid(row=1,column=0,sticky='ew'); conn.columnconfigure(1,weight=1)
         ttk.Label(conn,text='Активная модель').grid(row=0,column=0,sticky='w',padx=(0,8)); self.models=self.combo(conn,self.model); self.models.grid(row=0,column=1,sticky='ew',padx=(0,5)); b=ttk.Button(conn,text='Подключить',command=self.connect); b.grid(row=0,column=2,padx=3); self.controls.append(b); b=ttk.Button(conn,text='Настройка LM Studio',command=self.setup_dialog); b.grid(row=0,column=3); self.controls.append(b)
         ttk.Label(conn,textvariable=self.status,style='Muted.TLabel').grid(row=1,column=0,columnspan=4,sticky='w',pady=4)
         tools=ttk.Frame(self,padding=(14,5)); tools.grid(row=2,column=0,sticky='ew'); tools.columnconfigure(2,weight=1); ttk.Label(tools,text='Единый агент · окно (необязательно)').grid(row=0,column=0,columnspan=2,padx=(0,8),sticky='w'); self.target_combo=self.combo(tools,self.target_var,width=25); self.target_combo.grid(row=0,column=2,sticky='ew',padx=(0,5)); b=ttk.Button(tools,text='Окна',command=self.refresh_windows); b.grid(row=0,column=3); self.controls.append(b); b=ttk.Button(tools,text='Активировать',command=self.activate); b.grid(row=0,column=4,padx=(5,0)); self.controls.append(b)
         body=ttk.Frame(self,padding=(14,2)); body.grid(row=3,column=0,sticky='nsew'); body.rowconfigure(0,weight=1); body.columnconfigure(0,weight=1); self.log=tk.Text(body,wrap='word',state='disabled',font=('Segoe UI',11),padx=12,pady=12,relief='flat',height=4); self.log.grid(row=0,column=0,sticky='nsew'); scroll=ttk.Scrollbar(body,command=self.log.yview); scroll.grid(row=0,column=1,sticky='ns'); self.log.config(yscrollcommand=scroll.set)
         footer=ttk.Frame(self,padding=(14,6)); footer.grid(row=4,column=0,sticky='ew'); footer.columnconfigure(0,weight=1); shortcuts=ttk.Frame(footer); shortcuts.grid(row=0,column=0,sticky='ew',pady=(0,5)); self.button(shortcuts,'Новый чат',self.clear); self.button(shortcuts,'Сохранить чат',self.export_chat); self.button(shortcuts,'Мини-окно',self.compact,controlled=False)
-        self.entry=tk.Text(footer,height=3,wrap='word',font=('Segoe UI',12),relief='flat',padx=10,pady=7); self.entry.grid(row=1,column=0,sticky='ew'); self.entry.bind('<Control-Return>',lambda e:(self.send(),'break')[1]); bar=ttk.Frame(footer); bar.grid(row=2,column=0,sticky='ew',pady=(6,0)); self.button(bar,'Голос',self.offline_voice); self.button(bar,'Win+H',self.dictate); self.button(bar,'Анализ окна',lambda:self.send(screen_only=True)); ttk.Checkbutton(bar,text='Озвучивать',variable=self.auto_speech).pack(side='left',padx=5); self.stop_btn=ttk.Button(bar,text='Стоп',command=self.stop,state='disabled'); self.stop_btn.pack(side='right',padx=(5,0)); self.send_btn=ttk.Button(bar,text='Отправить →',command=self.send,style='Accent.TButton'); self.send_btn.pack(side='right'); self.controls.append(self.send_btn); ttk.Label(footer,text='Ctrl+Enter · Ctrl+Alt+Space — вызов · действия с подтверждением',style='Muted.TLabel').grid(row=3,column=0,sticky='w',pady=(4,0))
+        self.entry=tk.Text(footer,height=3,wrap='word',font=('Segoe UI',12),relief='flat',padx=10,pady=7); self.entry.grid(row=1,column=0,sticky='ew'); self.entry.bind('<Control-Return>',lambda e:(self.send(),'break')[1]); bar=ttk.Frame(footer); bar.grid(row=2,column=0,sticky='ew',pady=(6,0)); self.voice_btn=self.button(bar,'Whisper · говорить',self.offline_voice); self.voice_end_btn=ttk.Button(bar,text='Готово',command=self.finish_recording,state='disabled'); self.voice_end_btn.pack(side='left',padx=(0,5)); self.button(bar,'Win+H',self.dictate); self.button(bar,'Анализ окна',lambda:self.send(screen_only=True)); ttk.Checkbutton(bar,text='Озвучивать',variable=self.auto_speech).pack(side='left',padx=5); self.stop_btn=ttk.Button(bar,text='Стоп',command=self.stop,state='disabled'); self.stop_btn.pack(side='right',padx=(5,0)); self.send_btn=ttk.Button(bar,text='Отправить →',command=self.send,style='Accent.TButton'); self.send_btn.pack(side='right'); self.controls.append(self.send_btn); ttk.Label(footer,text='Ctrl+Enter · Ctrl+Alt+Space — вызов · действия с подтверждением',style='Muted.TLabel').grid(row=3,column=0,sticky='w',pady=(4,0))
         self.append('SkyAgent','Привет! Общайся со мной или попроси выполнить задачу. Если нужно увидеть приложение, я попрошу выбрать окно. Все действия подтверждаются.')
     def theme(self):
         bg,panel,fg,muted,accent=('#111827','#1e293b','#e5e7eb','#a5b4c8','#a5b4fc') if self.dark else ('#f3f5fa','#ffffff','#172033','#526278','#4338ca'); self.configure(bg=bg); self.style.configure('.',background=bg,foreground=fg,font=('Segoe UI',10)); self.style.configure('TFrame',background=bg); self.style.configure('TLabel',background=bg,foreground=fg); self.style.configure('Title.TLabel',foreground=accent,font=('Segoe UI Semibold',18)); self.style.configure('Muted.TLabel',foreground=muted,font=('Segoe UI',9)); self.style.configure('TButton',background=panel,foreground=fg,padding=6); self.style.map('TButton',background=[('active','#6366f1')],foreground=[('active','white'),('disabled',muted)]); self.style.configure('Accent.TButton',background='#4f46e5',foreground='white',padding=7); self.style.configure('TCombobox',fieldbackground=panel,foreground=fg,arrowcolor=fg); self.style.map('TCombobox',fieldbackground=[('readonly',panel)],foreground=[('readonly',fg)]); self.style.configure('TEntry',fieldbackground=panel,foreground=fg); self.style.configure('TCheckbutton',background=bg,foreground=fg); self.option_add('*TCombobox*Listbox.background',panel); self.option_add('*TCombobox*Listbox.foreground',fg)
@@ -73,6 +75,7 @@ class SkyAgent(tk.Tk):
         for w in self.controls:w.config(state='disabled' if b else 'normal')
         for w in self.combo_controls:w.config(state='disabled' if b else 'readonly')
         self.stop_btn.config(state='normal' if b else 'disabled')
+        if not b:self.voice_end_btn.config(state='disabled')
     def worker(self,kind,fn):
         epoch=self.generation
         def run():
@@ -81,7 +84,7 @@ class SkyAgent(tk.Tk):
         threading.Thread(target=run,daemon=True).start()
     def stop(self):
         if not self.busy:return
-        self.cancel.set();self.end_preview();self.generation+=1;self.task=None;self.target=None;self.status.set('Остановлено · ожидаем завершения текущего запроса');self.stop_btn.config(state='disabled');self.append('Система','Дальнейшие действия отменены. Уже начатый API-запрос или операция могут завершиться; новые шаги не выполняются.')
+        self.cancel.set();self.voice_finish.set();self.voice_end_btn.config(state='disabled');self.end_preview();self.generation+=1;self.task=None;self.target=None;self.status.set('Остановлено · ожидаем завершения текущего запроса');self.stop_btn.config(state='disabled');self.append('Система','Дальнейшие действия отменены. Уже начатый API-запрос или операция могут завершиться; новые шаги не выполняются.')
     def api(self):return core.LocalAPI(self.port.get(),self.token.get())
     def connect(self):
         if self.busy:return
@@ -243,10 +246,20 @@ class SkyAgent(tk.Tk):
                 finally:self.deiconify()
             self.after(250,do)
         else:self.worker('action',lambda:(desc,core.execute_v2(a)))
+    def finish_recording(self):
+        self.voice_finish.set()
+        self.voice_end_btn.config(state='disabled')
+        self.status.set('Завершение записи…')
     def offline_voice(self):
         if self.busy:return
-        if not messagebox.askyesno('Микрофон','Включить локальное распознавание речи на один короткий запрос? Распознанный текст можно проверить перед отправкой. Нужен русский распознаватель Windows.'):return
-        self.set_busy(True,'Слушаю · до 15 секунд…'); self.worker('voice',final.offline_dictation)
+        try:local_voice.require_model()
+        except Exception as e:self.append('Ошибка Whisper',str(e),True);return
+        if not messagebox.askyesno('Whisper · микрофон','Записать голос локально (до 15 секунд)? Нажми «Готово», когда закончишь говорить. Аудио не отправляется в интернет. Текст можно проверить перед отправкой.'):return
+        self.cancel=threading.Event();self.voice_finish=threading.Event()
+        cancel=self.cancel;finish=self.voice_finish;epoch=self.generation
+        self.set_busy(True,'Слушаю · нажми «Готово» после фразы')
+        self.voice_end_btn.config(state='normal')
+        self.worker('voice',lambda:local_voice.listen(cancel,finish,lambda:self.events.put((epoch,'voice_phase',None))))
     def dictate(self):
         self.entry.focus_force()
         if os.name=='nt':
@@ -304,6 +317,8 @@ class SkyAgent(tk.Tk):
                             if self.task['steps']>=5:self.append('Система','Достигнут лимит 5 действий. Проверь результат.')
                             self.history.extend([{'role':'user','content':self.task['prompt'][:3000]},{'role':'assistant','content':('Подтверждённые результаты: '+ '\n'.join(self.task['results']))[-3000:]}]);self.history=self.history[-6:];self.finish()
                     else:self.finish()
+                elif kind=='voice_phase':
+                    self.voice_end_btn.config(state='disabled');self.status.set('Whisper · распознавание на CPU…')
                 elif kind=='voice':
                     self.finish('Голос распознан' if value else 'Речь не распознана'); self.fill(value)
                     if value and messagebox.askyesno('Голосовой запрос','Отправить распознанный текст?\n\n'+value):self.send()
@@ -319,9 +334,15 @@ class SkyAgent(tk.Tk):
         self.after(80,self.poll)
     def close(self):
         if self.busy and not messagebox.askyesno('Выход','Закрыть? Текущий запрос API может продолжиться на сервере.'):return
-        self.cancel.set();self.generation+=1;self.hotkey_stop.set();self.save();self.destroy()
+        self.cancel.set();self.voice_finish.set();self.generation+=1;self.hotkey_stop.set();self.save();self.destroy()
 
 if __name__=='__main__':
+    if len(sys.argv)==3 and sys.argv[1]=='--voice-self-test':
+        try:
+            Path(sys.argv[2]).write_text(local_voice.self_test(),encoding='utf-8')
+        except Exception as e:
+            Path(sys.argv[2]).write_text(repr(e),encoding='utf-8');sys.exit(1)
+        sys.exit(0)
     if os.name=='nt':
         try:ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except Exception:pass
